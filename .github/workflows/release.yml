@@ -1,0 +1,78 @@
+name: Release FeatherHawk
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build FeatherHawk.exe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -ExecutionPolicy Bypass -File .\Build.ps1
+
+      - name: Package portable Windows archive
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '${{ inputs.tag }}' }
+          $stage = Join-Path $env:RUNNER_TEMP 'FeatherHawk'
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item 'release\FeatherHawk.exe' $stage
+          Copy-Item 'release\soundfonts' (Join-Path $stage 'soundfonts') -Recurse
+          Copy-Item 'release\widescreen' (Join-Path $stage 'widescreen') -Recurse
+          Copy-Item 'README.md' $stage
+          Copy-Item 'src\MeltySynth\LICENSE.txt' (Join-Path $stage 'MeltySynth-LICENSE.txt')
+          $zipName = "FeatherHawk-$tag-win64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Item $zipName
+
+      - name: Publish GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notes = @'
+          # FeatherHawk __TAG__
+
+          Clean-room native Windows 4K Direct3D 11 Voxel Space engine reimplementation for *Comanche: Maximum Overkill*.
+
+          > **Note:** Original game CD assets (`CMOBASE` and `COMANCHE`) are not included. Supply your own CD files on first launch.
+
+          ## Highlights
+          - **Direct3D 11 GPU Voxel Space Renderer (`Ultra (GPU)`)** up to native 4K (`2160p`) with 3-stop **Draw Distance slider (`Default` / `Far` / `Infinite`)**
+          - **Overall Quality Presets (`ENHANCED` / `ORIGINAL` / `CUSTOM`)** in Options and the in-flight right-click menu
+          - **Enhanced Atmospheric & Volumetric Valley Fog** (`Original` / `Enhanced` switch)
+          - **CD Quality Artwork** switch (`ON` smooth 1080p bilinear CD sprites with crisp nearest chase helicopter; `OFF` crisp retro `640×360` blocky DOS feel)
+          - **16:9 Extended & 4:3 Classic Cockpits** with pixel-accurate HUD scaling, MFD overhead map, and HUD FPS counter
+          - **Modern 48 kHz Stereo Audio** with embedded MeltySynth SoundFont 2 (`GeneralUser-GS.sf2`), Retro OPL3 FM fallback, smooth rotor, and phase-coherent cannon
+          - **XInput Gamepad Flight Controls** & full continuous single-window menu experience
+
+          ## Installation
+          1. Extract `__ZIP__` anywhere on Windows.
+          2. Run `FeatherHawk.exe` and point the setup dialog to your original *Comanche: Maximum Overkill* CD folder.
+          '@
+          $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME)
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+          gh release create $env:TAG $env:ZIP_NAME --title "FeatherHawk $env:TAG" --notes-file $notesFile

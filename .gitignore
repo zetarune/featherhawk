@@ -1,0 +1,13 @@
+# Runtime user configuration, pilot progress, and local CD data copies
+release/featherhawk-config.json
+release/pilot-progress.jsonl
+release/data/
+
+# Build / editor / OS scratch files
+*.pdb
+*.tmp
+*.log
+*.user
+.vs/
+Thumbs.db
+Desktop.ini

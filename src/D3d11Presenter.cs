@@ -1,0 +1,1670 @@
+﻿using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+
+internal sealed class D3d11Presenter : IDisposable
+{
+    private const uint DXGI_FORMAT_R32G32B32A32_FLOAT = 2;
+    private const uint DXGI_FORMAT_R8G8B8A8_UNORM = 28;
+    private const uint DXGI_FORMAT_R32_FLOAT = 41;
+    private const uint DXGI_FORMAT_R8_UNORM = 61;
+    private const uint DXGI_FORMAT_B8G8R8A8_UNORM = 87;
+
+    private const uint DXGI_USAGE_RENDER_TARGET_OUTPUT = 0x20;
+    private const uint DXGI_SWAP_EFFECT_DISCARD = 0;
+    private const uint DXGI_SWAP_EFFECT_FLIP_DISCARD = 4;
+    private const uint D3D_DRIVER_TYPE_HARDWARE = 1;
+    private const uint D3D11_SDK_VERSION = 7;
+    private const uint D3D11_USAGE_DEFAULT = 0;
+    private const uint D3D11_USAGE_DYNAMIC = 2;
+    private const uint D3D11_USAGE_STAGING = 3;
+    private const uint D3D11_BIND_CONSTANT_BUFFER = 0x4;
+    private const uint D3D11_BIND_SHADER_RESOURCE = 0x8;
+    private const uint D3D11_BIND_UNORDERED_ACCESS = 0x80;
+    private const uint D3D11_CPU_ACCESS_WRITE = 0x10000;
+    private const uint D3D11_CPU_ACCESS_READ = 0x20000;
+    private const uint D3D11_MAP_READ = 1;
+    private const uint D3D11_MAP_WRITE_DISCARD = 4;
+    private const uint D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP = 5;
+    private const uint D3D11_FILTER_MIN_MAG_MIP_POINT = 0x0;
+    private const uint D3D11_FILTER_MIN_MAG_MIP_LINEAR = 0x15;
+    private const uint D3D11_TEXTURE_ADDRESS_WRAP = 1;
+    private const uint D3D11_TEXTURE_ADDRESS_CLAMP = 3;
+    private const uint D3D11_COMPARISON_NEVER = 1;
+    private const uint D3D11_FILL_SOLID = 3;
+    private const uint D3D11_CULL_NONE = 1;
+    private const uint D3D11_BLEND_ONE = 2;
+    private const uint D3D11_BLEND_INV_SRC_ALPHA = 6;
+    private const uint D3D11_BLEND_OP_ADD = 1;
+    private const byte D3D11_COLOR_WRITE_ENABLE_ALL = 0x0F;
+
+    private static readonly Guid IID_ID3D11Texture2D = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+
+    private const string PresentShaderSource = @"
+cbuffer QuadParams : register(b0)
+{
+    float4 rectNdc;   // left, top, right, bottom in NDC
+    float4 uvRect;    // u0, v0, u1, v1
+    float4 texInfo;   // srcW, srcH, dstW, dstH
+};
+
+struct VSOut
+{
+    float4 pos : SV_POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+VSOut VSMain(uint id : SV_VertexID)
+{
+    VSOut o;
+    float x = (id & 1) ? rectNdc.z : rectNdc.x;
+    float y = (id & 2) ? rectNdc.w : rectNdc.y;
+    float u = (id & 1) ? uvRect.z  : uvRect.x;
+    float v = (id & 2) ? uvRect.w  : uvRect.y;
+    o.pos = float4(x, y, 0.0, 1.0);
+    o.uv = float2(u, v);
+    return o;
+}
+
+Texture2D tex0 : register(t0);
+SamplerState samp0 : register(s0);
+
+float4 PSLinear(VSOut i) : SV_TARGET
+{
+    return tex0.Sample(samp0, i.uv);
+}
+
+float4 PSSharpBilinear(VSOut i) : SV_TARGET
+{
+    float2 texel = i.uv * texInfo.xy;
+    float2 scale = max(1.0, texInfo.zw / texInfo.xy);
+    float2 f = frac(texel - 0.5);
+    float2 sharpF = saturate((f - 0.5) * scale + 0.5);
+    float2 sampleUv = (floor(texel - 0.5) + sharpF + 0.5) / texInfo.xy;
+    return tex0.Sample(samp0, sampleUv);
+}
+";
+
+    private const string CsTerrainSource = @"
+cbuffer TerrainParams : register(b0)
+{
+    uint   dstW;
+    uint   dstH;
+    uint   sliceCount;
+    uint   flags;        // bit 0: haze, bit 1: clouds, bit 2: smooth, bit 3: classicWater, bit 4: modernWater, bit 5: clearWaterOnSprite, bit 7: enhancedFog
+    float  nativeEye;
+    float  pitch;
+    float  skyBias;
+    float  skyPhase;     // in [0..512) units (phase / 256.0)
+    float4 fogColor;     // rgb, unused
+    float4 cloudlessSky; // rgb, unused
+    float  bankSlope;    // bankRaw / 256.0 for smooth continuous roll
+    uint   waterPhase;
+    uint   spriteW;
+    uint   spriteH;
+    float4 fogAtmoParams;  // x = valleyBaseH, y = valleyFalloff, z = valleyStrength, w = maxDist
+    float4 valleyFogColor; // rgb = biome valley mist color, w = sunScatterStrength
+    float4 fogSunRay;      // xy = map sunDir2D, zw = camFwd2D
+};
+
+Texture2D<float>  heightTex    : register(t0);
+Texture2D<float4> colorTex     : register(t1);
+Texture2D<float4> skyTex       : register(t2);
+Texture2D<float4> sliceTex     : register(t3); // 1024x2: row 0 = (uC, vC, du, dv), row 1 = (slopeRow, biasRow, fogAmt, unused)
+Texture2D<float>  rollTex      : register(t4); // 192x1 signed roll rows
+Texture2D<float>  waterMaskTex : register(t5); // 1024x1024: 0=land, ~0.5=modernWater, 1.0=classicWater
+
+SamplerState sampPointWrap  : register(s0);
+SamplerState sampLinearWrap : register(s1);
+SamplerState sampSkyLinear  : register(s2); // wrap-U, clamp-V
+
+RWTexture2D<float4> outScene : register(u0);
+RWTexture2D<float>  outWater : register(u1);
+
+float SampleRoll(float logicalX, bool smooth)
+{
+    if (smooth)
+        return (logicalX - 96.0) * bankSlope;
+    int col = clamp((int)floor(logicalX), 0, 191);
+    return rollTex.Load(int3(col, 0, 0));
+}
+
+float4 SampleSkyAt(float skyColF, float skyRowF, bool clouds)
+{
+    if (!clouds || skyRowF >= 150.0) return float4(cloudlessSky.rgb, 1.0);
+    float u = frac((skyColF + 0.5) / 512.0);
+    float v = saturate((skyRowF + 0.5) / 150.0);
+    return float4(skyTex.SampleLevel(sampSkyLinear, float2(u, v), 0).rgb, 1.0);
+}
+
+float MistWisp(float2 uv, float drift)
+{
+    // Smooth, organic, tileable multi-wave mist billows (zero high-freq noise, blazing fast!)
+    float2 p1 = uv * 6.2831853 * 6.0 + float2(drift, drift * 0.45);
+    float2 p2 = uv * 6.2831853 * 13.0 - float2(drift * 0.7, -drift * 0.55);
+    float w1 = sin(p1.x + cos(p1.y * 1.1)) * cos(p1.y - sin(p1.x * 0.9));
+    float w2 = sin(p2.x * 1.0 + p2.y * 0.7) * cos(p2.y * 1.0 - p2.x * 0.6);
+    return saturate(0.58 + 0.28 * w1 + 0.16 * w2);
+}
+
+[numthreads(64, 1, 1)]
+void CSTerrain(uint3 tid : SV_DispatchThreadID)
+{
+    uint x = tid.x;
+    if (x >= dstW) return;
+
+    bool haze         = (flags & 1u) != 0;
+    bool clouds       = (flags & 2u) != 0;
+    bool smooth       = (flags & 4u) != 0;
+    bool classicWater = (flags & 8u) != 0;
+    bool modernWater  = (flags & 16u) != 0;
+    bool enhancedFog  = (flags & 128u) != 0;
+    bool trackWater   = classicWater || modernWater;
+
+    float logicalX = ((float)x + 0.5) * 192.0 / (float)dstW;
+    float lateral  = logicalX - 95.5;
+    float roll     = SampleRoll(logicalX, smooth);
+
+    // Precompute per-column sky-matched horizon fog & directional Mie sun scatter once per column!
+    float skyColF = skyPhase + 191.5 - logicalX;
+    float3 farFogCol = fogColor.rgb;
+    float3 valleyCol = valleyFogColor.rgb;
+    float mistDrift = (float)waterPhase * 0.0022;
+    if (haze && enhancedFog)
+    {
+        float3 skyH = SampleSkyAt(skyColF, 145.0, clouds).rgb;
+        float3 skyMid = SampleSkyAt(skyColF, 132.0, clouds).rgb;
+        farFogCol = lerp(fogColor.rgb, lerp(skyH, skyMid, 0.30), 0.76);
+
+        // Directional ray vector in 2D map space for warm Mie sun in-scattering
+        float2 fwd = fogSunRay.zw;
+        float2 right = float2(-fwd.y, fwd.x);
+        float2 ray2 = normalize(fwd + right * (lateral * 0.0095));
+        float sunDot = saturate(dot(ray2, fogSunRay.xy));
+        float sunMie = pow(sunDot, 4.0) * valleyFogColor.w;
+        float farLuma = dot(farFogCol, float3(0.299, 0.587, 0.114));
+        float3 warmGlow = float3(1.0, 0.90, 0.74) * saturate(farLuma * 1.45);
+        farFogCol = saturate(farFogCol + warmGlow * sunMie * 0.24);
+        valleyCol = saturate(lerp(valleyFogColor.rgb, farFogCol, 0.32) + warmGlow * sunMie * 0.16);
+    }
+
+    int covered = (int)dstH;
+    float highest = 0.0;
+    float invH = 214.0 / (float)dstH;
+    float scaleY = (float)dstH / 214.0;
+    float maxDist = max(1.0, fogAtmoParams.w);
+    float valleyBaseH = fogAtmoParams.x;
+    float valleyFalloff = fogAtmoParams.y;
+    float valleyStrength = fogAtmoParams.z;
+    float eyeValleyArg = max(0.0, (nativeEye - valleyBaseH) * valleyFalloff);
+    float expEyeValley = exp(-eyeValleyArg);
+
+    [loop]
+    for (uint layer = 0; layer < sliceCount; layer++)
+    {
+        float4 s0 = sliceTex.Load(int3((int)layer, 0, 0));
+        float4 s1 = sliceTex.Load(int3((int)layer, 1, 0));
+
+        float2 uv = s0.xy + lateral * s0.zw;
+        float h;
+        float3 col;
+        if (smooth)
+        {
+            h = heightTex.SampleLevel(sampLinearWrap, uv, 0) * 255.0;
+            col = colorTex.SampleLevel(sampLinearWrap, uv, 0).rgb;
+        }
+        else
+        {
+            h = heightTex.SampleLevel(sampPointWrap, uv, 0) * 255.0;
+            col = colorTex.SampleLevel(sampPointWrap, uv, 0).rgb;
+        }
+
+        float proj = clamp(s1.y + (h - nativeEye) * s1.x, 0.0, 255.0);
+        if (!smooth) proj = floor(proj);
+        if (proj <= highest) continue;
+        highest = proj;
+
+        float topF = (214.0 - proj - roll - pitch) * scaleY;
+        int top = max(0, (int)ceil(topF - 0.0001));
+        if (top >= covered) continue;
+
+        if (haze)
+        {
+            if (enhancedFog && s1.w > 0.0)
+            {
+                float d = s1.w;
+                float t = saturate(d / maxDist);
+
+                // 1. Volumetric Low-Lying Valley & Mountain Mist (analytical exponential height-fog integral)
+                // Delicate, translucent low-lying mist pooling in valleys & passes while peaks rise crisp above.
+                if (valleyStrength > 0.001)
+                {
+                    float hArg = max(0.0, (h - valleyBaseH) * valleyFalloff);
+                    float dhArg = hArg - eyeValleyArg;
+                    float avgDensity = abs(dhArg) < 0.02
+                        ? expEyeValley
+                        : (expEyeValley - exp(-hArg)) / dhArg;
+                    float basinPool = exp(-hArg * 1.35);
+                    float effDensity = avgDensity * 0.45 + basinPool * 0.55;
+                    float wisp = MistWisp(uv, mistDrift);
+                    float distRamp = smoothstep(18.0, 88.0, d);
+                    float opticalValley = effDensity * wisp * distRamp * valleyStrength * (1.0 - exp(-d * 0.010));
+                    float valleyFog = min(0.62, saturate(opticalValley * 1.15));
+                    col = lerp(col, valleyCol, valleyFog);
+                }
+
+                // 2. Physically-Based Beer-Lambert Aerial Perspective + Seamless Horizon Melt
+                // Keeps foreground & midground hills rich and vivid while layering distant ranges smoothly into the sky.
+                float dAir = max(0.0, d - 42.0);
+                float expDepth = 1.0 - exp(-dAir * 0.00145);
+                float horizonMelt = smoothstep(0.66, 1.0, t);
+                horizonMelt = horizonMelt * horizonMelt * (3.0 - 2.0 * horizonMelt);
+                float airFog = saturate(1.0 - (1.0 - expDepth * 0.72) * (1.0 - horizonMelt * 0.88));
+                float luma = dot(col, float3(0.299, 0.587, 0.114));
+                col = lerp(col, float3(luma, luma, luma) * 0.96 + farFogCol * 0.05, airFog * 0.22);
+                col = lerp(col, farFogCol, airFog);
+            }
+            else if (s1.z > 0.0)
+            {
+                col = lerp(col, fogColor.rgb, s1.z);
+            }
+        }
+
+        float waterVal = 0.0;
+        if (trackWater)
+        {
+            if (smooth)
+            {
+                float wm = waterMaskTex.SampleLevel(sampLinearWrap, uv, 0);
+                float wNorm = classicWater ? wm : (wm * 2.0);
+                waterVal = saturate((wNorm - 0.35) * 3.5);
+            }
+            else
+            {
+                float wm = waterMaskTex.SampleLevel(sampPointWrap, uv, 0);
+                if ((classicWater && wm > 0.75) || (modernWater && wm > 0.25 && wm < 0.75))
+                    waterVal = 1.0;
+            }
+        }
+
+        float4 outCol = float4(col, 1.0);
+        for (int row = top; row < covered; row++)
+        {
+            outScene[uint2(x, (uint)row)] = outCol;
+            outWater[uint2(x, (uint)row)] = waterVal;
+        }
+        covered = top;
+        if (covered <= 0) break;
+    }
+
+    if (covered > 0)
+    {
+        float skyShift = roll + skyBias;
+        for (int row = 0; row < covered; row++)
+        {
+            float skyRowF = ((float)row + 0.5) * invH + 42.0 + skyShift;
+            float4 sc = SampleSkyAt(skyColF, skyRowF, clouds);
+            if (haze && enhancedFog && skyRowF > 130.0)
+            {
+                float hVeil = saturate((skyRowF - 130.0) / 22.0);
+                hVeil = hVeil * hVeil * 0.42;
+                sc.rgb = lerp(sc.rgb, farFogCol, hVeil);
+            }
+            outScene[uint2(x, (uint)row)] = sc;
+            outWater[uint2(x, (uint)row)] = 0.0;
+        }
+    }
+}
+";
+
+    private const string CsCompositeSpritesSource = @"
+cbuffer TerrainParams : register(b0)
+{
+    uint   dstW;
+    uint   dstH;
+    uint   sliceCount;
+    uint   flags;
+    float  nativeEye;
+    float  pitch;
+    float  skyBias;
+    float  skyPhase;
+    float4 fogColor;
+    float4 cloudlessSky;
+    float  bankSlope;
+    uint   waterPhase;
+    uint   spriteW;
+    uint   spriteH;
+};
+
+Texture2D<float4> spriteTex : register(t0);
+SamplerState sampSpritePoint : register(s0);
+
+RWTexture2D<float4> outScene : register(u0);
+RWTexture2D<float>  outWater : register(u1);
+
+[numthreads(16, 16, 1)]
+void CSCompositeSprites(uint3 tid : SV_DispatchThreadID)
+{
+    if (tid.x >= dstW || tid.y >= dstH) return;
+    float2 uv = float2(((float)tid.x + 0.5) / (float)dstW, ((float)tid.y + 0.5) / (float)dstH);
+    float4 spr = spriteTex.SampleLevel(sampSpritePoint, uv, 0);
+    if (spr.a <= 0.001) return;
+    float4 bg = outScene[tid.xy];
+    // spriteTex is premultiplied alpha (Format32bppPArgb)
+    outScene[tid.xy] = float4(spr.rgb + bg.rgb * (1.0 - spr.a), 1.0);
+    if ((flags & 32u) != 0)
+        outWater[tid.xy] *= (1.0 - spr.a);
+}
+";
+
+    private const string CsWaterReflectionsSource = @"
+cbuffer TerrainParams : register(b0)
+{
+    uint   dstW;
+    uint   dstH;
+    uint   sliceCount;
+    uint   flags;
+    float  nativeEye;
+    float  pitch;
+    float  skyBias;
+    float  skyPhase;
+    float4 fogColor;
+    float4 cloudlessSky;
+    float  bankSlope;
+    uint   waterPhase;
+    uint   spriteW;
+    uint   spriteH;
+};
+
+Texture2D<float4> inSceneTex : register(t0);
+Texture2D<float>  inWaterTex : register(t1);
+Texture2D<float4> skyTex     : register(t2);
+Texture2D<float>  rollTex    : register(t3);
+
+SamplerState sampPointWrap  : register(s0);
+SamplerState sampLinearWrap : register(s1);
+SamplerState sampSkyLinear  : register(s2);
+
+RWTexture2D<float4> outFinal : register(u0);
+
+float SampleRoll(float logicalX, bool smooth)
+{
+    if (smooth)
+        return (logicalX - 96.0) * bankSlope;
+    int col = clamp((int)floor(logicalX), 0, 191);
+    return rollTex.Load(int3(col, 0, 0));
+}
+
+float4 SampleSkyAt(float skyColF, float skyRowF, bool clouds)
+{
+    if (!clouds || skyRowF >= 150.0) return float4(cloudlessSky.rgb, 1.0);
+    float u = frac((skyColF + 0.5) / 512.0);
+    float v = saturate((skyRowF + 0.5) / 150.0);
+    return float4(skyTex.SampleLevel(sampSkyLinear, float2(u, v), 0).rgb, 1.0);
+}
+
+uint HashWater(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+[numthreads(16, 16, 1)]
+void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
+{
+    if (tid.x >= dstW || tid.y >= dstH) return;
+    float4 baseCol = inSceneTex.Load(int3(tid.xy, 0));
+    float wm = inWaterTex.Load(int3(tid.xy, 0));
+    if (wm <= 0.01)
+    {
+        outFinal[tid.xy] = baseCol;
+        return;
+    }
+
+    bool clouds = (flags & 2u) != 0;
+    bool smooth = (flags & 4u) != 0;
+    float logicalX = ((float)tid.x + 0.5) * 192.0 / (float)dstW;
+    float roll = SampleRoll(logicalX, smooth);
+    float lineLogical = 78.0 - pitch - roll;
+    float rowLogical = ((float)tid.y + 0.5) * 214.0 / (float)dstH;
+    if (rowLogical < lineLogical)
+    {
+        outFinal[tid.xy] = baseCol;
+        return;
+    }
+
+    uint lCol = (uint)clamp((int)floor(logicalX), 0, 191);
+    uint lRow = (uint)clamp((int)floor(rowLogical), 0, 213);
+    uint h = HashWater(waterPhase * 1664525u ^ (lCol * 374761393u) ^ (lRow * 668265263u));
+    float jitter = (float)(h & 3u);
+    float sourceRow = 2.0 * lineLogical - rowLogical - jitter;
+
+    float3 refl;
+    if (sourceRow < 0.0)
+    {
+        float skyColF = skyPhase + 191.5 - logicalX;
+        float skyRowF = max(0.0, sourceRow + 42.0 + skyBias + roll);
+        refl = SampleSkyAt(skyColF, skyRowF, clouds).rgb;
+    }
+    else
+    {
+        int sampleY = clamp((int)floor(sourceRow * (float)dstH / 214.0), 0, (int)dstH - 1);
+        refl = inSceneTex.Load(int3((int)tid.x, sampleY, 0)).rgb;
+    }
+
+    outFinal[tid.xy] = float4(lerp(baseCol.rgb, refl, 0.5 * wm), 1.0);
+}
+";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DXGI_RATIONAL { public uint Numerator, Denominator; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DXGI_MODE_DESC
+    {
+        public uint Width, Height;
+        public DXGI_RATIONAL RefreshRate;
+        public uint Format, ScanlineOrdering, Scaling;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DXGI_SAMPLE_DESC { public uint Count, Quality; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DXGI_SWAP_CHAIN_DESC
+    {
+        public DXGI_MODE_DESC BufferDesc;
+        public DXGI_SAMPLE_DESC SampleDesc;
+        public uint BufferUsage;
+        public uint BufferCount;
+        public IntPtr OutputWindow;
+        public int Windowed;
+        public uint SwapEffect;
+        public uint Flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_TEXTURE2D_DESC
+    {
+        public uint Width, Height, MipLevels, ArraySize, Format;
+        public DXGI_SAMPLE_DESC SampleDesc;
+        public uint Usage, BindFlags, CPUAccessFlags, MiscFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_SUBRESOURCE_DATA
+    {
+        public IntPtr pSysMem;
+        public uint SysMemPitch, SysMemSlicePitch;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_BUFFER_DESC
+    {
+        public uint ByteWidth, Usage, BindFlags, CPUAccessFlags, MiscFlags, StructureByteStride;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_MAPPED_SUBRESOURCE
+    {
+        public IntPtr pData;
+        public uint RowPitch, DepthPitch;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_VIEWPORT
+    {
+        public float TopLeftX, TopLeftY, Width, Height, MinDepth, MaxDepth;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_SAMPLER_DESC
+    {
+        public uint Filter, AddressU, AddressV, AddressW;
+        public float MipLODBias;
+        public uint MaxAnisotropy, ComparisonFunc;
+        public float Border0, Border1, Border2, Border3;
+        public float MinLOD, MaxLOD;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_RASTERIZER_DESC
+    {
+        public uint FillMode, CullMode;
+        public int FrontCounterClockwise;
+        public int DepthBias;
+        public float DepthBiasClamp, SlopeScaledDepthBias;
+        public int DepthClipEnable, ScissorEnable, MultisampleEnable, AntialiasedLineEnable;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_RENDER_TARGET_BLEND_DESC
+    {
+        public int BlendEnable;
+        public uint SrcBlend, DestBlend, BlendOp;
+        public uint SrcBlendAlpha, DestBlendAlpha, BlendOpAlpha;
+        public byte RenderTargetWriteMask;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_BLEND_DESC
+    {
+        public int AlphaToCoverageEnable, IndependentBlendEnable;
+        public D3D11_RENDER_TARGET_BLEND_DESC RT0, RT1, RT2, RT3, RT4, RT5, RT6, RT7;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct QuadConstants
+    {
+        public float Left, Top, Right, Bottom;
+        public float U0, V0, U1, V1;
+        public float SrcW, SrcH, DstW, DstH;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TerrainConstants
+    {
+        public uint DstW, DstH, SliceCount, Flags;
+        public float NativeEye, Pitch, SkyBias, SkyPhase;
+        public float FogR, FogG, FogB, FogA;
+        public float SkyR, SkyG, SkyB, SkyA;
+        public float BankSlope;
+        public uint WaterPhase, SpriteW, SpriteH;
+        public float ValleyBaseH, ValleyFalloff, ValleyStrength, MaxDist;
+        public float ValleyFogR, ValleyFogG, ValleyFogB, SunScatter;
+        public float SunDirX, SunDirY, CamDirX, CamDirY;
+    }
+
+    // COM delegates
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate uint ReleaseFn(IntPtr self);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr GetBufferPointerFn(IntPtr self);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate UIntPtr GetBufferSizeFn(IntPtr self);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SwapChainPresentFn(IntPtr self, uint syncInterval, uint flags);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SwapChainGetBufferFn(IntPtr self, uint buffer, ref Guid riid, out IntPtr surface);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SwapChainResizeBuffersFn(IntPtr self, uint bufferCount, uint width, uint height, uint newFormat, uint flags);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateBufferFn(IntPtr self, ref D3D11_BUFFER_DESC desc, IntPtr initData, out IntPtr buffer);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateTexture2DFn(IntPtr self, ref D3D11_TEXTURE2D_DESC desc, IntPtr initData, out IntPtr tex);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateSrvFn(IntPtr self, IntPtr resource, IntPtr desc, out IntPtr srv);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateUavFn(IntPtr self, IntPtr resource, IntPtr desc, out IntPtr uav);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateRtvFn(IntPtr self, IntPtr resource, IntPtr desc, out IntPtr rtv);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateVsFn(IntPtr self, IntPtr bytecode, UIntPtr length, IntPtr linkage, out IntPtr vs);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreatePsFn(IntPtr self, IntPtr bytecode, UIntPtr length, IntPtr linkage, out IntPtr ps);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateCsFn(IntPtr self, IntPtr bytecode, UIntPtr length, IntPtr linkage, out IntPtr cs);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateBlendStateFn(IntPtr self, ref D3D11_BLEND_DESC desc, out IntPtr state);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateRasterizerStateFn(IntPtr self, ref D3D11_RASTERIZER_DESC desc, out IntPtr state);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CreateSamplerStateFn(IntPtr self, ref D3D11_SAMPLER_DESC desc, out IntPtr state);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetConstantBuffersFn(IntPtr self, uint startSlot, uint numBuffers, ref IntPtr buffer);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetShaderResourcesFn(IntPtr self, uint startSlot, uint numViews, IntPtr[] srvs);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetSingleSrvFn(IntPtr self, uint startSlot, uint numViews, ref IntPtr srv);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetUavsFn(IntPtr self, uint startSlot, uint numViews, IntPtr[] uavs, IntPtr initialCounts);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetPsFn(IntPtr self, IntPtr ps, IntPtr classInstances, uint num);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetCsFn(IntPtr self, IntPtr cs, IntPtr classInstances, uint num);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetSamplersFn(IntPtr self, uint startSlot, uint numSamplers, IntPtr[] samplers);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetSingleSamplerFn(IntPtr self, uint startSlot, uint numSamplers, ref IntPtr sampler);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetVsFn(IntPtr self, IntPtr vs, IntPtr classInstances, uint num);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void DrawFn(IntPtr self, uint vertexCount, uint startVertex);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void DispatchFn(IntPtr self, uint x, uint y, uint z);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int MapFn(IntPtr self, IntPtr resource, uint subresource, uint mapType, uint mapFlags, out D3D11_MAPPED_SUBRESOURCE mapped);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void UnmapFn(IntPtr self, IntPtr resource, uint subresource);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetTopologyFn(IntPtr self, uint topology);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetRenderTargetsFn(IntPtr self, uint numViews, ref IntPtr rtv, IntPtr dsv);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetBlendStateFn(IntPtr self, IntPtr blendState, float[] factor, uint sampleMask);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetRasterizerStateFn(IntPtr self, IntPtr state);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void SetViewportsFn(IntPtr self, uint numViewports, ref D3D11_VIEWPORT viewport);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void CopyResourceFn(IntPtr self, IntPtr dst, IntPtr src);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void ClearRtvFn(IntPtr self, IntPtr rtv, float[] colorRgba);
+
+    [DllImport("d3d11.dll")]
+    private static extern int D3D11CreateDeviceAndSwapChain(
+        IntPtr adapter, uint driverType, IntPtr software, uint flags,
+        uint[] featureLevels, uint featureLevelCount, uint sdkVersion,
+        ref DXGI_SWAP_CHAIN_DESC swapChainDesc,
+        out IntPtr swapChain, out IntPtr device, out uint featureLevel, out IntPtr immediateContext);
+
+    [DllImport("d3dcompiler_47.dll")]
+    private static extern int D3DCompile(
+        byte[] srcData, UIntPtr srcDataSize, string sourceName,
+        IntPtr defines, IntPtr include, string entryPoint, string target,
+        uint flags1, uint flags2, out IntPtr code, out IntPtr errorMsgs);
+
+    [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+    private static extern void CopyMemory(IntPtr dest, IntPtr src, UIntPtr count);
+
+    private sealed class GpuTexture : IDisposable
+    {
+        public IntPtr Texture, Srv, Uav;
+        public int Width, Height;
+        public void Dispose()
+        {
+            SafeRelease(ref Uav);
+            SafeRelease(ref Srv);
+            SafeRelease(ref Texture);
+            Width = Height = 0;
+        }
+    }
+
+    private IntPtr device, context, swapChain, backBufferRtv;
+    private IntPtr vertexShader, psLinear, psSharpBilinear;
+    private IntPtr csTerrain, csCompositeSprites, csWaterReflections;
+    private IntPtr samplerLinear, samplerPoint, samplerPointWrap, samplerLinearWrap, samplerSkyLinear;
+    private IntPtr rasterizerState, blendPremul, quadCb, terrainCb;
+
+    private readonly GpuTexture sceneTex = new GpuTexture();
+    private readonly GpuTexture cockpitTex = new GpuTexture();
+    private readonly GpuTexture overlayTex = new GpuTexture();
+    private readonly GpuTexture spriteLayerTex = new GpuTexture();
+
+    // Tier 2 GPU terrain textures & UAVs
+    private readonly GpuTexture heightTex = new GpuTexture();
+    private readonly GpuTexture colorTex = new GpuTexture();
+    private readonly GpuTexture waterMaskTex = new GpuTexture();
+    private readonly GpuTexture skyTex = new GpuTexture();
+    private readonly GpuTexture sliceTex = new GpuTexture();
+    private readonly GpuTexture rollTex = new GpuTexture();
+    private readonly GpuTexture gpuSceneUav = new GpuTexture();
+    private readonly GpuTexture gpuWaterUav = new GpuTexture();
+    private readonly GpuTexture gpuFinalUav = new GpuTexture();
+
+    private Color gpuFogColor, gpuCloudlessSky;
+    private float gpuSunX = -0.996f, gpuSunY = -0.07f;
+    private float gpuValleyBaseH, gpuValleyFalloff = 0.08f, gpuValleyStrength;
+    private float gpuValleyR = 0.65f, gpuValleyG = 0.72f, gpuValleyB = 0.78f, gpuSunScatter = 0.5f;
+    private bool gpuTerrainReady;
+    private bool gpuTerrainAssetsUploaded;
+    private GpuTexture lastGpuRenderedTarget;
+
+    private int backWidth, backHeight;
+    private uint swapBufferCount;
+    private bool disposed;
+
+    // Cached vtable delegates
+    private SwapChainPresentFn scPresent;
+    private SwapChainGetBufferFn scGetBuffer;
+    private SwapChainResizeBuffersFn scResizeBuffers;
+    private CreateTexture2DFn devCreateTex2D;
+    private CreateSrvFn devCreateSrv;
+    private CreateUavFn devCreateUav;
+    private CreateRtvFn devCreateRtv;
+    private SetConstantBuffersFn ctxVsSetCb, ctxPsSetCb, ctxCsSetCb;
+    private SetSingleSrvFn ctxPsSetSrv;
+    private SetShaderResourcesFn ctxCsSetSrvs;
+    private SetUavsFn ctxCsSetUavs;
+    private SetPsFn ctxPsSetShader;
+    private SetCsFn ctxCsSetShader;
+    private SetSingleSamplerFn ctxPsSetSampler;
+    private SetSamplersFn ctxCsSetSamplers;
+    private SetVsFn ctxVsSetShader;
+    private DrawFn ctxDraw;
+    private DispatchFn ctxDispatch;
+    private MapFn ctxMap;
+    private UnmapFn ctxUnmap;
+    private SetTopologyFn ctxIaSetTopology;
+    private SetRenderTargetsFn ctxOmSetRtv;
+    private SetBlendStateFn ctxOmSetBlend;
+    private SetRasterizerStateFn ctxRsSetState;
+    private SetViewportsFn ctxRsSetViewports;
+    private CopyResourceFn ctxCopyResource;
+    private ClearRtvFn ctxClearRtv;
+
+    private static readonly float[] ClearBlack = { 0f, 0f, 0f, 1f };
+    private static readonly IntPtr[] NullSrvs6 = new IntPtr[6];
+    private static readonly IntPtr[] NullUavs2 = new IntPtr[2];
+
+    internal IntPtr DevicePtr { get { return device; } }
+    internal IntPtr ContextPtr { get { return context; } }
+    internal int BackBufferWidth { get { return backWidth; } }
+    internal int BackBufferHeight { get { return backHeight; } }
+    internal bool IsValid { get { return !disposed && device != IntPtr.Zero && swapChain != IntPtr.Zero; } }
+    internal bool SupportsGpuTerrain { get { return IsValid && gpuTerrainReady; } }
+    internal bool HasUploadedTerrain { get { return SupportsGpuTerrain && gpuTerrainAssetsUploaded; } }
+    internal string GpuTerrainError { get; private set; }
+
+    internal static D3d11Presenter TryCreate(IntPtr hwnd, int width, int height, out string error)
+    {
+        error = null;
+        try
+        {
+            return new D3d11Presenter(hwnd, Math.Max(1, width), Math.Max(1, height));
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return null;
+        }
+    }
+
+    private D3d11Presenter(IntPtr hwnd, int width, int height)
+    {
+        backWidth = width;
+        backHeight = height;
+        uint[] levels = { 0xb100, 0xb000, 0xa100, 0xa000 };
+        uint chosenLevel;
+        int hr = CreateSwapChain(hwnd, width, height, levels, DXGI_SWAP_EFFECT_FLIP_DISCARD, 2, out chosenLevel);
+        if (hr < 0)
+        {
+            hr = CreateSwapChain(hwnd, width, height, levels, DXGI_SWAP_EFFECT_DISCARD, 1, out chosenLevel);
+            CheckHr(hr, "D3D11CreateDeviceAndSwapChain");
+        }
+        CacheDelegates();
+        CreateBackBufferRtv();
+        CreatePipeline(chosenLevel >= 0xb000);
+    }
+
+    private int CreateSwapChain(IntPtr hwnd, int width, int height, uint[] levels, uint swapEffect, uint bufferCount, out uint level)
+    {
+        swapBufferCount = bufferCount;
+        var desc = new DXGI_SWAP_CHAIN_DESC
+        {
+            BufferDesc = new DXGI_MODE_DESC
+            {
+                Width = (uint)width,
+                Height = (uint)height,
+                Format = DXGI_FORMAT_B8G8R8A8_UNORM
+            },
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount = bufferCount,
+            OutputWindow = hwnd,
+            Windowed = 1,
+            SwapEffect = swapEffect,
+            Flags = 0
+        };
+        return D3D11CreateDeviceAndSwapChain(
+            IntPtr.Zero, D3D_DRIVER_TYPE_HARDWARE, IntPtr.Zero, 0,
+            levels, (uint)levels.Length, D3D11_SDK_VERSION,
+            ref desc, out swapChain, out device, out level, out context);
+    }
+
+    private static T GetVtbl<T>(IntPtr comPtr, int index) where T : class
+    {
+        IntPtr vtbl = Marshal.ReadIntPtr(comPtr);
+        IntPtr fnPtr = Marshal.ReadIntPtr(vtbl, index * IntPtr.Size);
+        return Marshal.GetDelegateForFunctionPointer(fnPtr, typeof(T)) as T;
+    }
+
+    private static void SafeRelease(ref IntPtr ptr)
+    {
+        if (ptr == IntPtr.Zero) return;
+        try { GetVtbl<ReleaseFn>(ptr, 2)(ptr); } catch { }
+        ptr = IntPtr.Zero;
+    }
+
+    private static void CheckHr(int hr, string op)
+    {
+        if (hr < 0) throw new InvalidOperationException(string.Format("{0} failed (HRESULT 0x{1:X8})", op, hr));
+    }
+
+    private void CacheDelegates()
+    {
+        scPresent = GetVtbl<SwapChainPresentFn>(swapChain, 8);
+        scGetBuffer = GetVtbl<SwapChainGetBufferFn>(swapChain, 9);
+        scResizeBuffers = GetVtbl<SwapChainResizeBuffersFn>(swapChain, 13);
+
+        devCreateTex2D = GetVtbl<CreateTexture2DFn>(device, 5);
+        devCreateSrv = GetVtbl<CreateSrvFn>(device, 7);
+        devCreateUav = GetVtbl<CreateUavFn>(device, 8);
+        devCreateRtv = GetVtbl<CreateRtvFn>(device, 9);
+
+        ctxVsSetCb = GetVtbl<SetConstantBuffersFn>(context, 7);
+        ctxPsSetSrv = GetVtbl<SetSingleSrvFn>(context, 8);
+        ctxPsSetShader = GetVtbl<SetPsFn>(context, 9);
+        ctxPsSetSampler = GetVtbl<SetSingleSamplerFn>(context, 10);
+        ctxVsSetShader = GetVtbl<SetVsFn>(context, 11);
+        ctxDraw = GetVtbl<DrawFn>(context, 13);
+        ctxMap = GetVtbl<MapFn>(context, 14);
+        ctxUnmap = GetVtbl<UnmapFn>(context, 15);
+        ctxPsSetCb = GetVtbl<SetConstantBuffersFn>(context, 16);
+        ctxIaSetTopology = GetVtbl<SetTopologyFn>(context, 24);
+        ctxOmSetRtv = GetVtbl<SetRenderTargetsFn>(context, 33);
+        ctxOmSetBlend = GetVtbl<SetBlendStateFn>(context, 35);
+        ctxDispatch = GetVtbl<DispatchFn>(context, 41);
+        ctxRsSetState = GetVtbl<SetRasterizerStateFn>(context, 43);
+        ctxRsSetViewports = GetVtbl<SetViewportsFn>(context, 44);
+        ctxCopyResource = GetVtbl<CopyResourceFn>(context, 47);
+        ctxClearRtv = GetVtbl<ClearRtvFn>(context, 50);
+        ctxCsSetSrvs = GetVtbl<SetShaderResourcesFn>(context, 67);
+        ctxCsSetUavs = GetVtbl<SetUavsFn>(context, 68);
+        ctxCsSetShader = GetVtbl<SetCsFn>(context, 69);
+        ctxCsSetSamplers = GetVtbl<SetSamplersFn>(context, 70);
+        ctxCsSetCb = GetVtbl<SetConstantBuffersFn>(context, 71);
+    }
+
+    private void CreateBackBufferRtv()
+    {
+        SafeRelease(ref backBufferRtv);
+        Guid iid = IID_ID3D11Texture2D;
+        IntPtr backBuffer;
+        CheckHr(scGetBuffer(swapChain, 0, ref iid, out backBuffer), "SwapChain.GetBuffer");
+        try { CheckHr(devCreateRtv(device, backBuffer, IntPtr.Zero, out backBufferRtv), "CreateRenderTargetView"); }
+        finally { SafeRelease(ref backBuffer); }
+    }
+
+    private IntPtr CompileShader(string source, string name, string entry, string target)
+    {
+        byte[] src = Encoding.ASCII.GetBytes(source);
+        IntPtr blob, errs;
+        int hr = D3DCompile(src, (UIntPtr)src.Length, name,
+            IntPtr.Zero, IntPtr.Zero, entry, target, 1 << 15, 0, out blob, out errs);
+        if (hr < 0)
+        {
+            string msg = "";
+            if (errs != IntPtr.Zero)
+            {
+                IntPtr p = GetVtbl<GetBufferPointerFn>(errs, 3)(errs);
+                int len = (int)(ulong)GetVtbl<GetBufferSizeFn>(errs, 4)(errs);
+                msg = Marshal.PtrToStringAnsi(p, len);
+                SafeRelease(ref errs);
+            }
+            throw new InvalidOperationException("HLSL compile " + entry + " failed: " + msg);
+        }
+        SafeRelease(ref errs);
+        return blob;
+    }
+
+    private void CreatePipeline(bool supportsCs5)
+    {
+        var createVs = GetVtbl<CreateVsFn>(device, 12);
+        var createPs = GetVtbl<CreatePsFn>(device, 15);
+        var createCs = GetVtbl<CreateCsFn>(device, 18);
+        var createBuf = GetVtbl<CreateBufferFn>(device, 3);
+        var createBlend = GetVtbl<CreateBlendStateFn>(device, 20);
+        var createRast = GetVtbl<CreateRasterizerStateFn>(device, 22);
+        var createSamp = GetVtbl<CreateSamplerStateFn>(device, 23);
+
+        IntPtr vsBlob = CompileShader(PresentShaderSource, "ComanchePresent.hlsl", "VSMain", "vs_4_0");
+        try
+        {
+            CheckHr(createVs(device, GetVtbl<GetBufferPointerFn>(vsBlob, 3)(vsBlob),
+                GetVtbl<GetBufferSizeFn>(vsBlob, 4)(vsBlob), IntPtr.Zero, out vertexShader), "CreateVertexShader");
+        }
+        finally { SafeRelease(ref vsBlob); }
+
+        IntPtr psLinBlob = CompileShader(PresentShaderSource, "ComanchePresent.hlsl", "PSLinear", "ps_4_0");
+        try
+        {
+            CheckHr(createPs(device, GetVtbl<GetBufferPointerFn>(psLinBlob, 3)(psLinBlob),
+                GetVtbl<GetBufferSizeFn>(psLinBlob, 4)(psLinBlob), IntPtr.Zero, out psLinear), "CreatePixelShader(Linear)");
+        }
+        finally { SafeRelease(ref psLinBlob); }
+
+        IntPtr psSharpBlob = CompileShader(PresentShaderSource, "ComanchePresent.hlsl", "PSSharpBilinear", "ps_4_0");
+        try
+        {
+            CheckHr(createPs(device, GetVtbl<GetBufferPointerFn>(psSharpBlob, 3)(psSharpBlob),
+                GetVtbl<GetBufferSizeFn>(psSharpBlob, 4)(psSharpBlob), IntPtr.Zero, out psSharpBilinear), "CreatePixelShader(Sharp)");
+        }
+        finally { SafeRelease(ref psSharpBlob); }
+
+        var qcbDesc = new D3D11_BUFFER_DESC
+        {
+            ByteWidth = (uint)Marshal.SizeOf(typeof(QuadConstants)),
+            Usage = D3D11_USAGE_DYNAMIC,
+            BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+            CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
+        };
+        CheckHr(createBuf(device, ref qcbDesc, IntPtr.Zero, out quadCb), "CreateConstantBuffer(Quad)");
+
+        var linDesc = new D3D11_SAMPLER_DESC
+        {
+            Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+            AddressU = D3D11_TEXTURE_ADDRESS_CLAMP,
+            AddressV = D3D11_TEXTURE_ADDRESS_CLAMP,
+            AddressW = D3D11_TEXTURE_ADDRESS_CLAMP,
+            MaxAnisotropy = 1,
+            ComparisonFunc = D3D11_COMPARISON_NEVER,
+            MaxLOD = float.MaxValue
+        };
+        CheckHr(createSamp(device, ref linDesc, out samplerLinear), "CreateSamplerState(Linear)");
+
+        var ptDesc = linDesc;
+        ptDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        CheckHr(createSamp(device, ref ptDesc, out samplerPoint), "CreateSamplerState(Point)");
+
+        var ptWrap = ptDesc;
+        ptWrap.AddressU = ptWrap.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+        CheckHr(createSamp(device, ref ptWrap, out samplerPointWrap), "CreateSamplerState(PointWrap)");
+
+        var linWrap = linDesc;
+        linWrap.AddressU = linWrap.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+        CheckHr(createSamp(device, ref linWrap, out samplerLinearWrap), "CreateSamplerState(LinearWrap)");
+
+        var skySamp = linDesc;
+        skySamp.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+        skySamp.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        CheckHr(createSamp(device, ref skySamp, out samplerSkyLinear), "CreateSamplerState(SkyLinear)");
+
+        var rastDesc = new D3D11_RASTERIZER_DESC
+        {
+            FillMode = D3D11_FILL_SOLID,
+            CullMode = D3D11_CULL_NONE,
+            DepthClipEnable = 1
+        };
+        CheckHr(createRast(device, ref rastDesc, out rasterizerState), "CreateRasterizerState");
+
+        var blendDesc = new D3D11_BLEND_DESC
+        {
+            RT0 = new D3D11_RENDER_TARGET_BLEND_DESC
+            {
+                BlendEnable = 1,
+                SrcBlend = D3D11_BLEND_ONE,
+                DestBlend = D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOp = D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha = D3D11_BLEND_ONE,
+                DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOpAlpha = D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL
+            }
+        };
+        CheckHr(createBlend(device, ref blendDesc, out blendPremul), "CreateBlendState");
+
+        if (supportsCs5)
+        {
+            try
+            {
+                IntPtr b1 = CompileShader(CsTerrainSource, "ComancheTerrain.hlsl", "CSTerrain", "cs_5_0");
+                try { CheckHr(createCs(device, GetVtbl<GetBufferPointerFn>(b1, 3)(b1), GetVtbl<GetBufferSizeFn>(b1, 4)(b1), IntPtr.Zero, out csTerrain), "CreateCS(Terrain)"); }
+                finally { SafeRelease(ref b1); }
+
+                IntPtr b2 = CompileShader(CsCompositeSpritesSource, "ComancheSprites.hlsl", "CSCompositeSprites", "cs_5_0");
+                try { CheckHr(createCs(device, GetVtbl<GetBufferPointerFn>(b2, 3)(b2), GetVtbl<GetBufferSizeFn>(b2, 4)(b2), IntPtr.Zero, out csCompositeSprites), "CreateCS(Sprites)"); }
+                finally { SafeRelease(ref b2); }
+
+                IntPtr b3 = CompileShader(CsWaterReflectionsSource, "ComancheWater.hlsl", "CSWaterReflections", "cs_5_0");
+                try { CheckHr(createCs(device, GetVtbl<GetBufferPointerFn>(b3, 3)(b3), GetVtbl<GetBufferSizeFn>(b3, 4)(b3), IntPtr.Zero, out csWaterReflections), "CreateCS(Water)"); }
+                finally { SafeRelease(ref b3); }
+
+                var tcbDesc = new D3D11_BUFFER_DESC
+                {
+                    ByteWidth = (uint)Marshal.SizeOf(typeof(TerrainConstants)),
+                    Usage = D3D11_USAGE_DYNAMIC,
+                    BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+                    CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
+                };
+                CheckHr(createBuf(device, ref tcbDesc, IntPtr.Zero, out terrainCb), "CreateConstantBuffer(Terrain)");
+                EnsureDynamicTexture(sliceTex, 2048, 2, DXGI_FORMAT_R32G32B32A32_FLOAT);
+                EnsureDynamicTexture(rollTex, 192, 1, DXGI_FORMAT_R32_FLOAT);
+                gpuTerrainReady = true;
+            }
+            catch (Exception ex)
+            {
+                gpuTerrainReady = false;
+                GpuTerrainError = ex.Message;
+            }
+        }
+    }
+
+    internal void Resize(int width, int height)
+    {
+        if (!IsValid || width <= 0 || height <= 0) return;
+        if (width == backWidth && height == backHeight) return;
+        IntPtr nullRtv = IntPtr.Zero;
+        ctxOmSetRtv(context, 0, ref nullRtv, IntPtr.Zero);
+        SafeRelease(ref backBufferRtv);
+        CheckHr(scResizeBuffers(swapChain, swapBufferCount, (uint)width, (uint)height, DXGI_FORMAT_B8G8R8A8_UNORM, 0), "ResizeBuffers");
+        backWidth = width;
+        backHeight = height;
+        CreateBackBufferRtv();
+    }
+
+    private void EnsureDynamicTexture(GpuTexture slot, int width, int height, uint format = DXGI_FORMAT_B8G8R8A8_UNORM)
+    {
+        if (slot.Texture != IntPtr.Zero && slot.Width == width && slot.Height == height) return;
+        slot.Dispose();
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = format,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE_DYNAMIC,
+            BindFlags = D3D11_BIND_SHADER_RESOURCE,
+            CPUAccessFlags = D3D11_CPU_ACCESS_WRITE
+        };
+        CheckHr(devCreateTex2D(device, ref desc, IntPtr.Zero, out slot.Texture), "CreateDynamicTexture2D");
+        CheckHr(devCreateSrv(device, slot.Texture, IntPtr.Zero, out slot.Srv), "CreateDynamicSRV");
+        slot.Width = width;
+        slot.Height = height;
+    }
+
+    private void EnsureUavTexture(GpuTexture slot, int width, int height, uint format)
+    {
+        if (slot.Texture != IntPtr.Zero && slot.Width == width && slot.Height == height) return;
+        slot.Dispose();
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = format,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE_DEFAULT,
+            BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
+        };
+        CheckHr(devCreateTex2D(device, ref desc, IntPtr.Zero, out slot.Texture), "CreateUavTexture2D");
+        CheckHr(devCreateSrv(device, slot.Texture, IntPtr.Zero, out slot.Srv), "CreateUavSRV");
+        CheckHr(devCreateUav(device, slot.Texture, IntPtr.Zero, out slot.Uav), "CreateUAV");
+        slot.Width = width;
+        slot.Height = height;
+    }
+
+    private void CreateStaticTexture(GpuTexture slot, int width, int height, uint format, Array data, int rowBytes)
+    {
+        slot.Dispose();
+        var handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try
+        {
+            var desc = new D3D11_TEXTURE2D_DESC
+            {
+                Width = (uint)width,
+                Height = (uint)height,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = format,
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+                Usage = D3D11_USAGE_DEFAULT,
+                BindFlags = D3D11_BIND_SHADER_RESOURCE
+            };
+            var init = new D3D11_SUBRESOURCE_DATA
+            {
+                pSysMem = handle.AddrOfPinnedObject(),
+                SysMemPitch = (uint)rowBytes
+            };
+            IntPtr initPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(D3D11_SUBRESOURCE_DATA)));
+            try
+            {
+                Marshal.StructureToPtr(init, initPtr, false);
+                CheckHr(devCreateTex2D(device, ref desc, initPtr, out slot.Texture), "CreateStaticTexture2D");
+            }
+            finally { Marshal.FreeHGlobal(initPtr); }
+            CheckHr(devCreateSrv(device, slot.Texture, IntPtr.Zero, out slot.Srv), "CreateStaticSRV");
+            slot.Width = width;
+            slot.Height = height;
+        }
+        finally { handle.Free(); }
+    }
+
+    internal void UploadTerrainAssets(byte[] heights, int[] resolvedColors, byte[] waterMask, int[] resolvedSkyRowMajor,
+        Color fogColor, Color cloudlessSky)
+    {
+        if (!SupportsGpuTerrain) return;
+        CreateStaticTexture(heightTex, 1024, 1024, DXGI_FORMAT_R8_UNORM, heights, 1024);
+        CreateStaticTexture(colorTex, 1024, 1024, DXGI_FORMAT_B8G8R8A8_UNORM, resolvedColors, 1024 * 4);
+        CreateStaticTexture(waterMaskTex, 1024, 1024, DXGI_FORMAT_R8_UNORM, waterMask, 1024);
+        CreateStaticTexture(skyTex, 512, 150, DXGI_FORMAT_B8G8R8A8_UNORM, resolvedSkyRowMajor, 512 * 4);
+        gpuFogColor = fogColor;
+        gpuCloudlessSky = cloudlessSky;
+        gpuTerrainAssetsUploaded = true;
+        MeasureMapSunDirection(heights, resolvedColors, waterMask, out gpuSunX, out gpuSunY);
+        CalibrateBiomeAtmosphere(heights, resolvedColors, waterMask, resolvedSkyRowMajor, fogColor);
+    }
+
+    private void CalibrateBiomeAtmosphere(byte[] heights, int[] colors, byte[] waterMask, int[] skyRowMajor, Color fogColor)
+    {
+        // Build height histogram on non-water terrain + sample horizon sky & biome palette to auto-calibrate valley mist!
+        var hist = new int[256];
+        int landCount = 0, waterCount = 0, snowCount = 0, greenCount = 0, lavaCount = 0;
+        for (int i = 0; i < heights.Length; i += 4)
+        {
+            if (waterMask[i] != 0) { waterCount++; continue; }
+            landCount++;
+            hist[heights[i]]++;
+            int c = colors[i];
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            int maxC = Math.Max(r, Math.Max(g, b)), minC = Math.Min(r, Math.Min(g, b));
+            if (minC > 130 && (maxC - minC) < 46) snowCount++;
+            else if (g > r + 6 && g > b + 6 && g > 28) greenCount++;
+            if (r > g + 44 && r > 120) lavaCount++;
+        }
+
+        int h12 = 0, h88 = 32;
+        if (landCount > 0)
+        {
+            int acc = 0, t12 = (int)(landCount * 0.12), t88 = (int)(landCount * 0.88);
+            bool got12 = false;
+            for (int h = 0; h < 256; h++)
+            {
+                acc += hist[h];
+                if (!got12 && acc >= t12) { h12 = h; got12 = true; }
+                if (acc >= t88) { h88 = h; break; }
+            }
+        }
+        float relief = Math.Max(1f, h88 - h12);
+
+        // Average lower horizon sky band (rows 134..148)
+        double sr = 0, sg = 0, sb = 0;
+        int sc = 0;
+        for (int row = 134; row < 149; row++)
+        {
+            int off = row * 512;
+            for (int col = 0; col < 512; col += 4)
+            {
+                int p = skyRowMajor[off + col];
+                sr += (p >> 16) & 255;
+                sg += (p >> 8) & 255;
+                sb += p & 255;
+                sc++;
+            }
+        }
+        float skyR = sc > 0 ? (float)(sr / (sc * 255.0)) : fogColor.R / 255f;
+        float skyG = sc > 0 ? (float)(sg / (sc * 255.0)) : fogColor.G / 255f;
+        float skyB = sc > 0 ? (float)(sb / (sc * 255.0)) : fogColor.B / 255f;
+        float skyLuma = skyR * 0.299f + skyG * 0.587f + skyB * 0.114f;
+
+        float total = Math.Max(1f, landCount + waterCount);
+        float snowRatio = landCount > 0 ? snowCount / (float)landCount : 0f;
+        float greenRatio = landCount > 0 ? greenCount / (float)landCount : 0f;
+        float lavaRatio = landCount > 0 ? lavaCount / (float)landCount : 0f;
+        float waterRatio = waterCount / total;
+        bool isNight = skyLuma < 0.26f;
+
+        // Place valley fog base naturally in the lower basins while mountain peaks rise crisp above!
+        gpuValleyBaseH = h12 + relief * 0.16f;
+        gpuValleyFalloff = 1.0f / Math.Max(6.0f, relief * 0.20f);
+
+        // Mountainous / water / snow / green-valley biomes get delicate low-lying mist between peaks;
+        // flat arid plains get subtle low atmospheric haze.
+        float reliefFactor = Math.Max(0.18f, Math.Min(1.0f, (relief - 8f) / 28f));
+        if (snowRatio > 0.20f)
+        {
+            gpuValleyR = Math.Min(1f, skyR * 0.52f + 0.42f);
+            gpuValleyG = Math.Min(1f, skyG * 0.52f + 0.44f);
+            gpuValleyB = Math.Min(1f, skyB * 0.52f + 0.47f);
+            gpuValleyStrength = (0.42f + 0.16f * reliefFactor);
+            gpuSunScatter = 0.50f;
+        }
+        else if (lavaRatio > 0.025f)
+        {
+            gpuValleyR = Math.Min(1f, skyR * 0.65f + 0.18f);
+            gpuValleyG = Math.Min(1f, skyG * 0.60f + 0.13f);
+            gpuValleyB = Math.Min(1f, skyB * 0.55f + 0.10f);
+            gpuValleyStrength = (0.34f + 0.18f * reliefFactor);
+            gpuSunScatter = 0.35f;
+        }
+        else if (greenRatio > 0.07f || waterRatio > 0.06f)
+        {
+            float lift = isNight ? 0.03f : 0.22f;
+            gpuValleyR = Math.Min(1f, skyR * 0.72f + lift * 0.94f);
+            gpuValleyG = Math.Min(1f, skyG * 0.72f + lift * 0.98f);
+            gpuValleyB = Math.Min(1f, skyB * 0.72f + lift * 1.02f);
+            gpuValleyStrength = (0.26f + 0.20f * reliefFactor + Math.Min(0.10f, waterRatio * 0.6f));
+            gpuSunScatter = isNight ? 0.08f : 0.55f;
+        }
+        else
+        {
+            float lift = isNight ? 0.03f : 0.18f;
+            gpuValleyR = Math.Min(1f, skyR * 0.68f + lift * 1.10f);
+            gpuValleyG = Math.Min(1f, skyG * 0.68f + lift * 0.96f);
+            gpuValleyB = Math.Min(1f, skyB * 0.68f + lift * 0.78f);
+            gpuValleyStrength = (0.18f + 0.16f * reliefFactor);
+            gpuSunScatter = isNight ? 0.06f : 0.60f;
+        }
+
+        if (isNight)
+        {
+            // Keep nocturnal mist strictly moody & dark so night missions stay genuinely nocturnal
+            gpuValleyR = Math.Min(gpuValleyR, skyR * 1.25f + 0.03f);
+            gpuValleyG = Math.Min(gpuValleyG, skyG * 1.25f + 0.04f);
+            gpuValleyB = Math.Min(gpuValleyB, skyB * 1.30f + 0.05f);
+            gpuValleyStrength *= 0.70f;
+            gpuSunScatter = 0.08f;
+        }
+    }
+
+    private static void MeasureMapSunDirection(byte[] heights, int[] colors, byte[] waterMask, out float sunX, out float sunY)
+    {
+        // Correlate original 1024x1024 height slopes with baked color luminance to recover NovaLogic's exact sun vector!
+        double sumGxL = 0, sumGyL = 0, weight = 0;
+        for (int y = 2; y < 1022; y += 2)
+        {
+            int row = y * 1024;
+            for (int x = 2; x < 1022; x += 2)
+            {
+                int idx = row + x;
+                if (waterMask[idx] != 0) continue;
+                double gx = (heights[idx + 1] - heights[idx - 1]) * 0.5;
+                double gy = (heights[idx + 1024] - heights[idx - 1024]) * 0.5;
+                if (gx * gx + gy * gy < 1.5) continue;
+                int c = colors[idx];
+                double lC = (((c >> 16) & 255) * 0.299 + ((c >> 8) & 255) * 0.587 + (c & 255) * 0.114) / 255.0;
+                int c0 = colors[idx - 2], c1 = colors[idx + 2];
+                double l0 = (((c0 >> 16) & 255) * 0.299 + ((c0 >> 8) & 255) * 0.587 + (c0 & 255) * 0.114) / 255.0;
+                double l1 = (((c1 >> 16) & 255) * 0.299 + ((c1 >> 8) & 255) * 0.587 + (c1 & 255) * 0.114) / 255.0;
+                double dL = lC - 0.5 * (l0 + l1);
+                sumGxL += gx * (lC - 0.35 + dL * 0.5);
+                sumGyL += gy * (lC - 0.35 + dL * 0.5);
+                weight += 1.0;
+            }
+        }
+        double mag = Math.Sqrt(sumGxL * sumGxL + sumGyL * sumGyL);
+        if (weight > 100 && mag > 1.0)
+        {
+            // Surface normal is (-gx, -gy, 1); bright when dot(normal, sun) > 0 => sun aligns with (-sumGxL, -sumGyL)
+            sunX = (float)(-sumGxL / mag);
+            sunY = (float)(-sumGyL / mag);
+        }
+        else
+        {
+            sunX = -0.996f;
+            sunY = -0.07f;
+        }
+    }
+
+    private void UploadPixels(GpuTexture slot, int[] pixels, int width, int height)
+    {
+        EnsureDynamicTexture(slot, width, height);
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CheckHr(ctxMap(context, slot.Texture, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(Texture)");
+        try
+        {
+            int rowBytes = width * 4;
+            if ((int)mapped.RowPitch == rowBytes)
+                Marshal.Copy(pixels, 0, mapped.pData, pixels.Length);
+            else
+            {
+                long dst = mapped.pData.ToInt64();
+                int pitch = (int)mapped.RowPitch;
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy(pixels, y * width, new IntPtr(dst + (long)y * pitch), width);
+            }
+        }
+        finally { ctxUnmap(context, slot.Texture, 0); }
+    }
+
+    private void UploadFloatRows(GpuTexture slot, float[] row0, float[] row1, int floatCount)
+    {
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CheckHr(ctxMap(context, slot.Texture, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(FloatTex)");
+        try
+        {
+            Marshal.Copy(row0, 0, mapped.pData, floatCount);
+            if (row1 != null)
+                Marshal.Copy(row1, 0, new IntPtr(mapped.pData.ToInt64() + mapped.RowPitch), floatCount);
+        }
+        finally { ctxUnmap(context, slot.Texture, 0); }
+    }
+
+    private void UploadBitmap(GpuTexture slot, Bitmap bitmap)
+    {
+        int width = bitmap.Width, height = bitmap.Height;
+        EnsureDynamicTexture(slot, width, height);
+        var bits = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, bitmap.PixelFormat);
+        try
+        {
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            CheckHr(ctxMap(context, slot.Texture, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(BitmapTexture)");
+            try
+            {
+                int rowBytes = width * 4;
+                if (bits.Stride == rowBytes && (int)mapped.RowPitch == rowBytes)
+                    CopyMemory(mapped.pData, bits.Scan0, (UIntPtr)(rowBytes * (long)height));
+                else
+                {
+                    long src = bits.Scan0.ToInt64();
+                    long dst = mapped.pData.ToInt64();
+                    int dstPitch = (int)mapped.RowPitch;
+                    UIntPtr copyLen = (UIntPtr)rowBytes;
+                    for (int y = 0; y < height; y++)
+                        CopyMemory(new IntPtr(dst + (long)y * dstPitch), new IntPtr(src + (long)y * bits.Stride), copyLen);
+                }
+            }
+            finally { ctxUnmap(context, slot.Texture, 0); }
+        }
+        finally { bitmap.UnlockBits(bits); }
+    }
+
+    internal void RenderGpuTerrain(
+        int renderW, int renderH, Rectangle viewRect, int shake,
+        float[] sliceRow0, float[] sliceRow1, int sliceCount,
+        float[] rollsFloat, float nativeEye, float pitch, float skyBias, float skyPhase, float bankSlope,
+        bool haze, bool clouds, bool smooth, bool classicWater, bool modernWater,
+        bool waterReflections, bool waterBeforeObjects, int waterPhase,
+        int[] spritePixels, int spriteW, int spriteH,
+        bool enhancedFog = false, float camDirX = 0f, float camDirY = -1f, bool smoothSprites = true)
+    {
+        if (!HasUploadedTerrain || renderW <= 0 || renderH <= 0) return;
+
+        EnsureUavTexture(gpuSceneUav, renderW, renderH, DXGI_FORMAT_R8G8B8A8_UNORM);
+        EnsureUavTexture(gpuWaterUav, renderW, renderH, DXGI_FORMAT_R8_UNORM);
+        if (waterReflections)
+            EnsureUavTexture(gpuFinalUav, renderW, renderH, DXGI_FORMAT_R8G8B8A8_UNORM);
+
+        UploadFloatRows(sliceTex, sliceRow0, sliceRow1, sliceCount * 4);
+        UploadFloatRows(rollTex, rollsFloat, null, 192);
+
+        bool hasSprites = spritePixels != null && spriteW > 0 && spriteH > 0;
+        if (hasSprites) UploadPixels(spriteLayerTex, spritePixels, spriteW, spriteH);
+
+        uint flags = (haze ? 1u : 0u) | (clouds ? 2u : 0u) | (smooth ? 4u : 0u) |
+            (classicWater ? 8u : 0u) | (modernWater ? 16u : 0u) | (waterBeforeObjects ? 0u : 32u) |
+            (enhancedFog ? 128u : 0u);
+
+        float maxDist = sliceCount > 0 ? Math.Max(1f, sliceRow1[(sliceCount - 1) * 4 + 3]) : 255f;
+
+        var cb = new TerrainConstants
+        {
+            DstW = (uint)renderW,
+            DstH = (uint)renderH,
+            SliceCount = (uint)sliceCount,
+            Flags = flags,
+            NativeEye = nativeEye,
+            Pitch = pitch,
+            SkyBias = skyBias,
+            SkyPhase = skyPhase,
+            FogR = gpuFogColor.R / 255f,
+            FogG = gpuFogColor.G / 255f,
+            FogB = gpuFogColor.B / 255f,
+            FogA = 1f,
+            SkyR = gpuCloudlessSky.R / 255f,
+            SkyG = gpuCloudlessSky.G / 255f,
+            SkyB = gpuCloudlessSky.B / 255f,
+            SkyA = 1f,
+            BankSlope = bankSlope,
+            WaterPhase = (uint)waterPhase,
+            SpriteW = (uint)spriteW,
+            SpriteH = (uint)spriteH,
+            ValleyBaseH = gpuValleyBaseH,
+            ValleyFalloff = gpuValleyFalloff,
+            ValleyStrength = gpuValleyStrength,
+            MaxDist = maxDist,
+            ValleyFogR = gpuValleyR,
+            ValleyFogG = gpuValleyG,
+            ValleyFogB = gpuValleyB,
+            SunScatter = gpuSunScatter,
+            SunDirX = gpuSunX,
+            SunDirY = gpuSunY,
+            CamDirX = camDirX,
+            CamDirY = camDirY
+        };
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CheckHr(ctxMap(context, terrainCb, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(TerrainCB)");
+        try { Marshal.StructureToPtr(cb, mapped.pData, false); }
+        finally { ctxUnmap(context, terrainCb, 0); }
+
+        // Unbind PS SRV before binding UAVs
+        IntPtr nullSrv = IntPtr.Zero;
+        ctxPsSetSrv(context, 0, 1, ref nullSrv);
+
+        // Pass 1: CSTerrain
+        IntPtr cbPtr = terrainCb;
+        ctxCsSetCb(context, 0, 1, ref cbPtr);
+        ctxCsSetSamplers(context, 0, 3, new[] { samplerPointWrap, samplerLinearWrap, samplerSkyLinear });
+        ctxCsSetSrvs(context, 0, 6, new[] { heightTex.Srv, colorTex.Srv, skyTex.Srv, sliceTex.Srv, rollTex.Srv, waterMaskTex.Srv });
+        ctxCsSetUavs(context, 0, 2, new[] { gpuSceneUav.Uav, gpuWaterUav.Uav }, IntPtr.Zero);
+        ctxCsSetShader(context, csTerrain, IntPtr.Zero, 0);
+        ctxDispatch(context, (uint)((renderW + 63) / 64), 1, 1);
+
+        GpuTexture outputTex = gpuSceneUav;
+        uint tgX = (uint)((renderW + 15) / 16);
+        uint tgY = (uint)((renderH + 15) / 16);
+
+        if (!waterBeforeObjects)
+        {
+            if (hasSprites)
+            {
+                ctxCsSetSrvs(context, 0, 1, new[] { spriteLayerTex.Srv });
+                ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
+                ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
+                ctxDispatch(context, tgX, tgY, 1);
+            }
+            if (waterReflections && (classicWater || modernWater))
+            {
+                ctxCsSetUavs(context, 0, 2, NullUavs2, IntPtr.Zero);
+                ctxCsSetSrvs(context, 0, 4, new[] { gpuSceneUav.Srv, gpuWaterUav.Srv, skyTex.Srv, rollTex.Srv });
+                ctxCsSetSamplers(context, 0, 3, new[] { samplerPointWrap, samplerLinearWrap, samplerSkyLinear });
+                ctxCsSetUavs(context, 0, 1, new[] { gpuFinalUav.Uav }, IntPtr.Zero);
+                ctxCsSetShader(context, csWaterReflections, IntPtr.Zero, 0);
+                ctxDispatch(context, tgX, tgY, 1);
+                outputTex = gpuFinalUav;
+            }
+        }
+        else
+        {
+            if (waterReflections && (classicWater || modernWater))
+            {
+                ctxCsSetUavs(context, 0, 2, NullUavs2, IntPtr.Zero);
+                ctxCsSetSrvs(context, 0, 4, new[] { gpuSceneUav.Srv, gpuWaterUav.Srv, skyTex.Srv, rollTex.Srv });
+                ctxCsSetSamplers(context, 0, 3, new[] { samplerPointWrap, samplerLinearWrap, samplerSkyLinear });
+                ctxCsSetUavs(context, 0, 1, new[] { gpuFinalUav.Uav }, IntPtr.Zero);
+                ctxCsSetShader(context, csWaterReflections, IntPtr.Zero, 0);
+                ctxDispatch(context, tgX, tgY, 1);
+                outputTex = gpuFinalUav;
+            }
+            if (hasSprites)
+            {
+                ctxCsSetSrvs(context, 0, 6, NullSrvs6);
+                ctxCsSetUavs(context, 0, 2, new[] { outputTex.Uav, gpuWaterUav.Uav }, IntPtr.Zero);
+                ctxCsSetSrvs(context, 0, 1, new[] { spriteLayerTex.Srv });
+                ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
+                ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
+                ctxDispatch(context, tgX, tgY, 1);
+            }
+        }
+
+        // Unbind CS UAVs/SRVs so outputTex.Srv can be sampled by PS
+        ctxCsSetUavs(context, 0, 2, NullUavs2, IntPtr.Zero);
+        ctxCsSetSrvs(context, 0, 6, NullSrvs6);
+        lastGpuRenderedTarget = outputTex;
+
+        // Draw outputTex to backbuffer
+        bool exactInteger = viewRect.Width % outputTex.Width == 0 && viewRect.Height % outputTex.Height == 0;
+        IntPtr samp = exactInteger ? samplerPoint : samplerLinear;
+        DrawQuad(outputTex, viewRect, psLinear, samp, false);
+        if (shake != 0)
+        {
+            int pan = shake - ((shake & 1) != 0 ? 4 : 0);
+            var shifted = new Rectangle(
+                viewRect.Left - (int)Math.Round(pan * viewRect.Width / 320.0),
+                viewRect.Top - (int)Math.Round(shake * viewRect.Height / 240.0),
+                viewRect.Width, viewRect.Height);
+            DrawQuad(outputTex, shifted, psLinear, samp, false);
+        }
+    }
+
+    internal Bitmap ReadbackLastGpuTerrain()
+    {
+        if (lastGpuRenderedTarget == null || lastGpuRenderedTarget.Texture == IntPtr.Zero) return null;
+        int w = lastGpuRenderedTarget.Width, h = lastGpuRenderedTarget.Height;
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)w,
+            Height = (uint)h,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE_STAGING,
+            CPUAccessFlags = D3D11_CPU_ACCESS_READ
+        };
+        IntPtr staging;
+        CheckHr(devCreateTex2D(device, ref desc, IntPtr.Zero, out staging), "CreateStagingTex");
+        try
+        {
+            ctxCopyResource(context, staging, lastGpuRenderedTarget.Texture);
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            CheckHr(ctxMap(context, staging, 0, D3D11_MAP_READ, 0, out mapped), "Map(Staging)");
+            try
+            {
+                var bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+                var bits = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                try
+                {
+                    var rowSrc = new byte[w * 4];
+                    var rowDst = new byte[w * 4];
+                    long srcBase = mapped.pData.ToInt64();
+                    long dstBase = bits.Scan0.ToInt64();
+                    for (int y = 0; y < h; y++)
+                    {
+                        Marshal.Copy(new IntPtr(srcBase + (long)y * mapped.RowPitch), rowSrc, 0, rowSrc.Length);
+                        // RGBA -> BGRA for System.Drawing Format32bppRgb
+                        for (int i = 0; i < rowSrc.Length; i += 4)
+                        {
+                            rowDst[i] = rowSrc[i + 2];
+                            rowDst[i + 1] = rowSrc[i + 1];
+                            rowDst[i + 2] = rowSrc[i];
+                            rowDst[i + 3] = 255;
+                        }
+                        Marshal.Copy(rowDst, 0, new IntPtr(dstBase + (long)y * bits.Stride), rowDst.Length);
+                    }
+                }
+                finally { bmp.UnlockBits(bits); }
+                return bmp;
+            }
+            finally { ctxUnmap(context, staging, 0); }
+        }
+        finally { SafeRelease(ref staging); }
+    }
+
+    private void DrawQuad(GpuTexture tex, Rectangle dstRect, IntPtr pixelShader, IntPtr sampler, bool alphaBlend,
+        float u0 = 0f, float v0 = 0f, float u1 = 1f, float v1 = 1f, float unclippedDstW = 0f, float unclippedDstH = 0f)
+    {
+        float invW = 2f / backWidth;
+        float invH = 2f / backHeight;
+        var cb = new QuadConstants
+        {
+            Left = dstRect.Left * invW - 1f,
+            Top = 1f - dstRect.Top * invH,
+            Right = dstRect.Right * invW - 1f,
+            Bottom = 1f - dstRect.Bottom * invH,
+            U0 = u0,
+            V0 = v0,
+            U1 = u1,
+            V1 = v1,
+            SrcW = tex.Width,
+            SrcH = tex.Height,
+            DstW = unclippedDstW > 0f ? unclippedDstW : dstRect.Width,
+            DstH = unclippedDstH > 0f ? unclippedDstH : dstRect.Height
+        };
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CheckHr(ctxMap(context, quadCb, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(QuadCB)");
+        try { Marshal.StructureToPtr(cb, mapped.pData, false); }
+        finally { ctxUnmap(context, quadCb, 0); }
+
+        IntPtr cbPtr = quadCb, srvPtr = tex.Srv, sampPtr = sampler;
+        ctxVsSetCb(context, 0, 1, ref cbPtr);
+        ctxPsSetCb(context, 0, 1, ref cbPtr);
+        ctxPsSetShader(context, pixelShader, IntPtr.Zero, 0);
+        ctxPsSetSampler(context, 0, 1, ref sampPtr);
+        ctxPsSetSrv(context, 0, 1, ref srvPtr);
+        ctxOmSetBlend(context, alphaBlend ? blendPremul : IntPtr.Zero, null, 0xffffffffu);
+        ctxDraw(context, 4, 0);
+    }
+
+    internal void BeginFrame(int clientWidth, int clientHeight)
+    {
+        Resize(clientWidth, clientHeight);
+        IntPtr rtv = backBufferRtv;
+        ctxOmSetRtv(context, 1, ref rtv, IntPtr.Zero);
+        ctxClearRtv(context, rtv, ClearBlack);
+        var vp = new D3D11_VIEWPORT { Width = backWidth, Height = backHeight, MinDepth = 0f, MaxDepth = 1f };
+        ctxRsSetViewports(context, 1, ref vp);
+        ctxRsSetState(context, rasterizerState);
+        ctxIaSetTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        ctxVsSetShader(context, vertexShader, IntPtr.Zero, 0);
+    }
+
+    internal void DrawScene(int[] pixels, int srcW, int srcH, Rectangle viewRect, int shake)
+    {
+        if (pixels == null || pixels.Length != srcW * srcH || viewRect.Width <= 0 || viewRect.Height <= 0) return;
+        UploadPixels(sceneTex, pixels, srcW, srcH);
+        bool exactInteger = viewRect.Width % srcW == 0 && viewRect.Height % srcH == 0;
+        IntPtr samp = exactInteger ? samplerPoint : samplerLinear;
+        DrawQuad(sceneTex, viewRect, psLinear, samp, false);
+        if (shake != 0)
+        {
+            int pan = shake - ((shake & 1) != 0 ? 4 : 0);
+            var shifted = new Rectangle(
+                viewRect.Left - (int)Math.Round(pan * viewRect.Width / 320.0),
+                viewRect.Top - (int)Math.Round(shake * viewRect.Height / 240.0),
+                viewRect.Width, viewRect.Height);
+            DrawQuad(sceneTex, shifted, psLinear, samp, false);
+        }
+    }
+
+    internal void DrawCockpit(Bitmap cockpitPArgb, Rectangle cockpitRect, Rectangle? clipRect = null)
+    {
+        if (cockpitPArgb == null || cockpitRect.Width <= 0 || cockpitRect.Height <= 0) return;
+        UploadBitmap(cockpitTex, cockpitPArgb);
+        bool exactInteger = cockpitRect.Width % cockpitPArgb.Width == 0 && cockpitRect.Height % cockpitPArgb.Height == 0;
+        Rectangle drawRect = cockpitRect;
+        float u0 = 0f, v0 = 0f, u1 = 1f, v1 = 1f;
+        if (clipRect.HasValue)
+        {
+            Rectangle clipped = Rectangle.Intersect(cockpitRect, clipRect.Value);
+            if (clipped.Width <= 0 || clipped.Height <= 0) return;
+            if (clipped != cockpitRect)
+            {
+                u0 = (clipped.Left - cockpitRect.Left) / (float)cockpitRect.Width;
+                v0 = (clipped.Top - cockpitRect.Top) / (float)cockpitRect.Height;
+                u1 = (clipped.Right - cockpitRect.Left) / (float)cockpitRect.Width;
+                v1 = (clipped.Bottom - cockpitRect.Top) / (float)cockpitRect.Height;
+                drawRect = clipped;
+            }
+        }
+        if (exactInteger)
+            DrawQuad(cockpitTex, drawRect, psLinear, samplerPoint, true, u0, v0, u1, v1, cockpitRect.Width, cockpitRect.Height);
+        else
+            DrawQuad(cockpitTex, drawRect, psSharpBilinear, samplerLinear, true, u0, v0, u1, v1, cockpitRect.Width, cockpitRect.Height);
+    }
+
+    internal void DrawOverlay(Bitmap overlayPArgb, Rectangle overlayRect, bool opaque = false)
+    {
+        if (overlayPArgb == null || overlayRect.Width <= 0 || overlayRect.Height <= 0) return;
+        UploadBitmap(overlayTex, overlayPArgb);
+        DrawQuad(overlayTex, overlayRect, psLinear, samplerLinear, !opaque);
+    }
+
+    internal void EndFrame(bool vsync)
+    {
+        scPresent(swapChain, vsync ? 1u : 0u, 0u);
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        sceneTex.Dispose();
+        cockpitTex.Dispose();
+        overlayTex.Dispose();
+        spriteLayerTex.Dispose();
+        heightTex.Dispose();
+        colorTex.Dispose();
+        waterMaskTex.Dispose();
+        skyTex.Dispose();
+        sliceTex.Dispose();
+        rollTex.Dispose();
+        gpuSceneUav.Dispose();
+        gpuWaterUav.Dispose();
+        gpuFinalUav.Dispose();
+        SafeRelease(ref quadCb);
+        SafeRelease(ref terrainCb);
+        SafeRelease(ref blendPremul);
+        SafeRelease(ref rasterizerState);
+        SafeRelease(ref samplerLinear);
+        SafeRelease(ref samplerPoint);
+        SafeRelease(ref samplerPointWrap);
+        SafeRelease(ref samplerLinearWrap);
+        SafeRelease(ref samplerSkyLinear);
+        SafeRelease(ref psSharpBilinear);
+        SafeRelease(ref psLinear);
+        SafeRelease(ref vertexShader);
+        SafeRelease(ref csTerrain);
+        SafeRelease(ref csCompositeSprites);
+        SafeRelease(ref csWaterReflections);
+        SafeRelease(ref backBufferRtv);
+        SafeRelease(ref swapChain);
+        SafeRelease(ref context);
+        SafeRelease(ref device);
+    }
+}

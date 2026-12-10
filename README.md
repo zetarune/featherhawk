@@ -1,0 +1,169 @@
+# FeatherHawk (v1.0)
+
+**FeatherHawk** is an independent, clean-room native Windows engine reimplementation that loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
+
+> **Note:** FeatherHawk contains no copyrighted game assets. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
+
+## Quick Start
+
+1. Open the **`release/`** folder and double-click **`FeatherHawk.exe`**.
+2. On first launch (if not auto-detected), select or drag-and-drop your original CD data folder (containing `CMOBASE` and `COMANCHE`).
+   - Optional: tick **Copy CD files into local data folder** if you are mounting a CD/ISO so you never need to mount it again.
+   - Or simply place your `CMOBASE` and `COMANCHE` folders inside `release/data/`.
+3. Your data path and all **Options & Modern Engine** settings are saved automatically in `release/featherhawk-config.json`.
+   - Hold **`Shift`** while launching, run `FeatherHawk.exe --setup`, or click **Options & Modern Engine → CD Data Path** to change the data folder anytime.
+   - Power users can also set the `FEATHERHAWK_DATA` environment variable or pass a folder path as an argument (`FeatherHawk.exe "D:\path\to\CD"`).
+
+## Key Features
+
+- **1:1 Original Gameplay & Mission Parity:** Reads all 100 missions across 10 campaigns (`0.MIS`–`9.MIS`), briefings, pilot rosters (`COMANCHE.NAM`), demos (`DEMO0.SCR`–`DEMO3.SCR`), flight physics, weapons, countermeasures, targeting, weather, and debriefs directly from the original CD assets.
+- **Direct3D 11 HLSL GPU Voxel Space Renderer + One-Click Quality Presets:** Hardware compute-shader raycaster (`Ultra (GPU)` up to **1,280 slices** with a **3-stop Draw Distance slider: Default / Far / Infinite**), native 4K (`3840×2160`), pure 1:1 original CD voxel terrain, **Overall Quality** preset toggle (**`ENHANCED`** with all modern visual/audio features on, **`ORIGINAL`** for pure classic DOS visuals & audio at modern high-res presentation with retro `640×360` sprites, or **`CUSTOM`** when mixing individual toggles), **Enhanced Atmospheric & Volumetric Valley Fog** (sky-matched exponential aerial perspective, directional sun scatter, and biome-aware drifting low-lying mist pooling between mountains, toggleable to Original classic fog), **CD Quality Artwork** switch (`ON` = smooth 1080p bilinear CD sprites with crisp nearest chase helicopter; `OFF` = crisp retro-pixelated `640×360` nearest-neighbor DOS-feel sprites), optional smooth bilinear terrain, and true-color water reflections on both `W` and classic maps.
+- **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
+- **Modern 48 kHz Stereo Audio Engine:**
+  - **Music:** Embedded MIT **MeltySynth** SoundFont 2 synthesizer bundled with `soundfonts/GeneralUser-GS.sf2` (drop any `.sf2` or MT-32 SoundFont into `release/soundfonts/` to customize), with live switching to **Retro OPL3 FM** or **Classic Windows MIDI**.
+  - **Smooth Rotor, Cannon & SFX:** 48 kHz cubic-Hermite resampled rotor (cosine-crossfaded loop + 4-pole Butterworth filter), monophonic phase-coherent 20mm rotary cannon, de-aliased SFX/radio mixer, and a classic raw audio fallback toggle.
+- **Authentic Continuous Menu Shell:** Single-window flow (Splash → Select Pilot → Main Operations Menu → Campaign/Mission Select → Mission Briefing → Embedded 4K Flight → Debrief → Mission Select) with `Alt+Enter` borderless fullscreen.
+
+## Controls
+
+### Keyboard
+
+| Action | Keys |
+| --- | --- |
+| Fullscreen toggle | `Alt+Enter` |
+| Collective Up / Down | `E` / `D` (tap) |
+| Pitch & Bank (Cyclic) | `Arrow Keys` |
+| Yaw Pedals | `Q` / `R` or `Insert` / `Delete` |
+| Fire Weapon | `Space` (hold for cannon) |
+| Select Weapons | `Z` Cannon, `X` Rockets, `C` Hellfire, `V` Stinger, `B` Artillery, `N` Wingman (or `[` / `]`) |
+| Target Lock / Cycle | `Tab` / `Enter` |
+| Chaff / Flare | `;` / `'` |
+| Views | `1`–`4` Cockpit, `5` Compact, `6` Chase, `7`/`8` Fixed Camera, `Shift+6` Unobstructed |
+| MFDs & Map Zoom | `F1`–`F3` / `F9`–`F12`, `,` / `.` zoom |
+| Sound Toggle / Diagnostics / Restart | `F7` Sound, `F8` Telemetry, `F5` Restart, `Esc` End/Back |
+| In-Flight Settings | Right-click anywhere in flight |
+
+### Controller Flight (XInput Gamepad)
+
+FeatherHawk supports native analog flight via Windows **XInput** (`xinput1_4.dll`, Player 1 / controller slot `0`) for Xbox 360, Xbox One, Xbox Series X\|S, and XInput-compatible gamepads.
+
+**How to enable:**
+- Toggle **Options & Modern Engine → `Controller Flight: ON`** from the main menu (saved in `featherhawk-config.json`), or
+- Right-click in flight and check **Controller flight controls**.
+
+| Input | Action |
+| --- | --- |
+| **Left Stick (Up / Down)** | Analog cyclic pitch — push forward to nose down / accelerate, pull back to pitch up / slow down (`±512` range) |
+| **Left Stick (Left / Right)** | Analog cyclic bank / roll (`±512` range) |
+| **Right Stick (Left / Right)** | Analog tail-rotor yaw pedals (`±512` range) |
+| **`RB` (Right Bumper)** | Raise collective one step per press (tap to climb / add power) |
+| **`LB` (Left Bumper)** | Lower collective one step per press (tap to descend / reduce power) |
+| **`A` Button** | Fire selected weapon (hold for continuous 20mm cannon burst, tap for rockets / missiles) |
+| **`B` Button** | Cycle / lock next visible target (in cockpit targeting views) |
+
+**Notes:**
+- Keyboard controls stay active alongside the gamepad at all times for weapon switching (`Z`–`N` or `[` / `]`), countermeasures (`;` / `'`), camera views (`1`–`8`), and MFD controls.
+- Holding `E` or `D` on the keyboard takes precedence over bumper collective taps so inputs never double-step.
+- Compatible with the in-flight right-click flight assists (**Altitude stabilizer** and **Mix rotor with cyclic**). Controller input is automatically paused during recorded demo playback (`DEMO0.SCR`–`DEMO3.SCR`).
+
+## Options, Quality Presets & In-Flight Menu
+
+All settings are saved automatically to `release/featherhawk-config.json` and can be changed either from **Main Menu → Options & Modern Engine** or live mid-flight via the **right-click context menu**.
+
+### Overall Quality Presets
+
+Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-click → Modern engine → Overall quality preset**) to switch all enhancements in one click. Both presets preserve **`Ultra (GPU)`** and your chosen **Render Resolution (`2160p`)** so the display always stays crisp and high-resolution. Changing any individual toggle afterward automatically labels the preset **`CUSTOM`**.
+
+| Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (All Modern Features) |
+| --- | --- | --- |
+| **Draw Distance** | `DEFAULT` (classic range) | `INFINITE` (horizon range) |
+| **Distance Fog** | `ORIGINAL` (classic haze) | `ENHANCED` (volumetric + valley mist) |
+| **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (1080p bilinear; crisp chase heli) |
+| **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
+| **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
+| **Smooth Bilinear Terrain** | `OFF` (crisp voxels) | `OFF` (crisp voxels) |
+| **Music Synth** | `RETRO OPL3 FM` (Sound Blaster) | `SF2 (MELTYSYNTH)` (SoundFont 2) |
+| **Smooth Audio & Rotor** | `OFF` (raw DOS samples) | `ON` (48 kHz filtered mixer) |
+
+### Modern Engine & Visual/Audio Enhancements
+
+Available in **Options & Modern Engine** and **Right-click → Modern engine** (plus top-level *Terrain detail* and *Render resolution limit*):
+
+| Option | Default | What It Does |
+| --- | --- | --- |
+| **Terrain Detail** | `Ultra (GPU)` | Selects voxel slice density: original CD `Low` / `Medium` / `High` (`.DTL` tables) or `Ultra (GPU)` (640–1,280 hardware compute-shader slices for smooth slopes with minimal popping). |
+| **Render Resolution** | `2160p` | Caps internal 3D render height (`720p`, `1080p`, `1440p`, or native `2160p` 4K). |
+| **Draw Distance** | `INFINITE` | 3-stop slider controlling terrain draw range: `DEFAULT` (1.0× classic DOS / 640 GPU slices), `FAR` (2.5× / 960 slices), or `INFINITE` (5.5× / 1,280 slices to the distant horizon). |
+| **Distance Fog** | `ENHANCED` | Switches between classic DOS linear palette fog (`ORIGINAL`) and GPU `ENHANCED` atmospheric perspective: sky-horizon matched Beer-Lambert haze, sun-aligned directional scatter, and biome-aware drifting valley mist between mountain ridges. |
+| **GPU Presentation (Direct3D 11)** | `ON` | Uses Direct3D 11 hardware swapchain presentation with sharp-bilinear/integer cockpit scaling. Turning OFF falls back to WinForms GDI+ software blitting (in-flight menu only). |
+| **GPU Voxel Terrain (Direct3D 11)** | `ON` | Runs the Voxel Space raycaster, fog, sprite composite, and water reflections on the GPU via HLSL compute shaders (`cs_5_0`). Turning OFF falls back to the CPU software renderer. |
+| **Smooth Bilinear Terrain** | `OFF` | Applies bilinear height & color filtering across terrain cells to soften blocky voxel steps (kept OFF by default to preserve the crisp classic voxel look). |
+| **CD Quality Artwork** | `ON` | `ON`: rasterizes original un-decimated CD sprites at `1920×1080` with 2×2 bilinear smoothing (the close-up chase helicopter `LH67`/`SPIN` always stays crisp nearest-neighbor to avoid blurred edges). `OFF`: renders un-decimated CD sprites with crisp nearest-neighbor cutouts onto a `640×360` retro layer (exact integer multiple of 720p/1080p/1440p/2160p) for a blocky DOS feel that harmonizes with the voxels without the original `192×214` crushing. |
+| **Widescreen Cockpit** | `16:9 EXTENDED` | `16:9 EXTENDED` composites seamless pixel-matched side wings (`release/widescreen/consol1_wings.png`–`consol5_wings.png`) around your untouched 4:3 CD cockpit art across all views. `4:3 CLASSIC` shows only the original unstretched 4:3 CD cockpit. |
+| **VSync** | `ON` | Synchronizes Direct3D 11 frame presentation to monitor refresh rate to eliminate screen tearing. Turn OFF for uncapped framerate benchmarking. |
+| **HUD FPS Counter** | `ON` | Displays a live framerate readout in the cockpit HUD using the original phosphor-green bitmap font alongside the speedometer. |
+| **Music Synth** | `SF2 (MELTYSYNTH)` | Chooses MIDI music playback engine: `SF2 (MELTYSYNTH)` (embedded 48 kHz SoundFont 2 synth using `release/soundfonts/*.sf2`), `RETRO OPL3 FM` (authentic AdLib/Sound Blaster FM emulation), or `WINDOWS MIDI` (classic OS MIDI mapper). |
+| **Smooth Audio & Rotor** | `ON` | Enables the 48 kHz cubic-Hermite resampled rotor loop (cosine-crossfaded + 4-pole Butterworth filter), phase-coherent monophonic 20mm rotary cannon, and de-aliased SFX/radio mixer. Turning OFF reverts to classic raw zero-order-hold DOS audio playback. |
+| **Water Reflections on Classic Maps** (`Classic-Map Water`) | `ON` | Enables animated water surface detection and reflections on earlier missions that lacked a `W` water table on the CD (such as *Oil Tank Holiday*), in addition to maps that originally had water (*Siberian Chill*, etc.). |
+| **True-Color Water Reflections** | `ON` | Computes smooth 24-bit RGB water reflections and wave ripples in the GPU shader instead of snapping reflected colors to the 256-color VGA palette (in-flight menu). |
+
+### In-Flight Right-Click Menu — Classic HUD, Flight Assists & Environment
+
+Right-clicking anywhere during flight also exposes the original Comanche simulation and display toggles:
+
+| Category | Option | What It Does |
+| --- | --- | --- |
+| **HUD & Cameras** | **Horizon cue** | Toggles the artificial horizon pitch/roll indicator bars on the forward HUD. |
+| | **Flight instruments** | Toggles cockpit gauges (fuel, collective/lift, engine power, torque, and speed/altitude readouts). |
+| | **Compass** | Toggles the top heading compass tape and waypoint bearing caret. |
+| | **Missile camera** | Toggles the automatic missile-tracking picture-in-picture MFD camera when firing guided missiles. |
+| **Flight & Controls** | **Altitude stabilizer** | Enables automatic hover altitude hold when collective is neutral (original Comanche flight assist). |
+| | **Controller flight controls** | Enables live analog XInput gamepad flight controls (see *Controller Flight* above). |
+| | **Alternate CD keyboard** | Switches to the original game's alternate keyboard layout (`B`/`W`/`R`/`T`/`C`/`F` weapons, `A` cut collective, `S`/`G` tactical zoom). |
+| | **Rotor mixed with cyclic** | Automatically adds mild rotor/pedal yaw coordination when banking with the cyclic stick. |
+| | **Stealth mode** | Enables stealth avionics profile (reduces enemy radar detection range as in original Comanche options). |
+| **Environment** | **Clouds** | Toggles the scrolling panoramic CD sky cloud layer (`OFF` renders a clear cloudless sky). |
+| | **Haze** | Master toggle for distance fog/haze (`OFF` disables both original and enhanced distance fog). |
+| | **Water reflections** | Master toggle for water reflections on both classic `W` water maps and modern classic-map water. |
+
+### Main Menu Options Only
+
+| Option | What It Does |
+| --- | --- |
+| **Sound & Music** | Cycles `ALL ON` → `SFX ONLY` → `OFF` for both menus and flight. |
+| **Unlock All Missions** | Bypasses campaign progression gates so all 100 missions across all 10 campaigns can be flown immediately. |
+| **Display Mode** | Switches between `WINDOWED` and borderless `FULLSCREEN` (same as `Alt+Enter`). |
+| **CD Data Path** | Opens the CD setup dialog to select, drag-and-drop, or copy a different *Comanche: Maximum Overkill* CD folder. |
+
+## Building from Source
+
+Requires only standard Windows with `.NET Framework 4.x` (`csc.exe` is built into Windows — no SDK or Visual Studio required):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Build.ps1
+```
+
+This compiles `src/*.cs` and `src/MeltySynth/*.cs` into `release/FeatherHawk.exe`.
+
+## Folder Layout
+
+```
+featherhawk/
+├── .gitignore                     Ignores local config, pilot saves, and user CD data copies
+├── Build.ps1                      One-command zero-dependency build script
+├── README.md                      This file
+├── src/                           Complete standalone C# source
+│   └── MeltySynth/                Embedded MIT SoundFont 2 synthesizer (see LICENSE.txt)
+└── release/                       Portable ready-to-run 1.0 release folder
+    ├── FeatherHawk.exe            Main executable
+    ├── soundfonts/
+    │   └── GeneralUser-GS.sf2     Default General MIDI SoundFont
+    └── widescreen/
+        └── consol1_wings.png … consol5_wings.png   16:9 cockpit side-wing extensions (zero original CD pixels)
+```
+
+## Third-Party Attributions
+
+- **MeltySynth** (`src/MeltySynth/`): MIT License — see `src/MeltySynth/LICENSE.txt`.
+- **GeneralUser GS SoundFont** (`release/soundfonts/GeneralUser-GS.sf2`): S. Christian Collins — free open-use SoundFont.
+- **Original Game Data:** FeatherHawk is an independent engine project and is not affiliated with or endorsed by NovaLogic or THQ Nordic. Original CD data files are not included.
