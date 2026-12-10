@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
+</p>
+
 # FeatherHawk (v1.0)
 
 **FeatherHawk** is an independent, clean-room native Windows engine reimplementation that loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
@@ -149,9 +153,12 @@ This compiles `src/*.cs` and `src/MeltySynth/*.cs` into `release/FeatherHawk.exe
 
 ```
 featherhawk/
+├── .github/workflows/release.yml  Automated Windows build & GitHub Release workflow
 ├── .gitignore                     Ignores local config, pilot saves, and user CD data copies
 ├── Build.ps1                      One-command zero-dependency build script
 ├── README.md                      This file
+├── assets/
+│   └── featherhawk-logo.png       Transparent project logo
 ├── src/                           Complete standalone C# source
 │   └── MeltySynth/                Embedded MIT SoundFont 2 synthesizer (see LICENSE.txt)
 └── release/                       Portable ready-to-run 1.0 release folder
