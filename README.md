@@ -8,6 +8,14 @@
 
 > **Note:** FeatherHawk contains no copyrighted game assets. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
+## Screenshots
+
+| | |
+| :---: | :---: |
+| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit.png)<br>**Siberian Chill** — 16:9 extended cockpit, alpine valley fog, reflective river, snow & live MFD map | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit.png)<br>**Oil Tank Holiday** — High-altitude flight over volumetric gorge mist, infinite horizon & dam |
+| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit.png)<br>**Oil Tank Holiday** — CD-quality depot sprites, classic-map river water & overhead MFD grid | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit.png)<br>**Mr. Sandman** — Banking through terracotta desert mesas with biome-calibrated warm haze |
+| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama.png)<br>**Unobstructed Panoramic View** — Infinite draw distance & low-lying valley mist pooling in gorges | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine.png)<br>**Options & Modern Engine** — One-click `ENHANCED`/`ORIGINAL` presets, draw distance slider & audio synth |
+
 ## Quick Start
 
 1. Open the **`release/`** folder and double-click **`FeatherHawk.exe`**.
@@ -158,7 +166,8 @@ featherhawk/
 ├── Build.ps1                      One-command zero-dependency build script
 ├── README.md                      This file
 ├── assets/
-│   └── featherhawk-logo.png       Transparent project logo
+│   ├── featherhawk-logo.png       Transparent project logo
+│   └── screenshots/               README showcase screenshots
 ├── src/                           Complete standalone C# source
 │   └── MeltySynth/                Embedded MIT SoundFont 2 synthesizer (see LICENSE.txt)
 └── release/                       Portable ready-to-run 1.0 release folder
