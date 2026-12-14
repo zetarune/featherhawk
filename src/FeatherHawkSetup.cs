@@ -15,7 +15,8 @@ public sealed class ComancheConfig
     public bool? GpuTerrain { get; set; }
     public bool? SmoothTerrain { get; set; }
     public bool? CdQualityArtwork { get; set; }
-    public bool? EnhancedFog { get; set; }
+    public bool? EnhancedFog { get; set; } // v1.1 and earlier
+    public string DistanceFog { get; set; }
     public string DrawDistance { get; set; }
     public bool? WidescreenCockpit { get; set; }
     public bool? VSync { get; set; }
@@ -111,7 +112,11 @@ public sealed class ComancheConfig
         if (GpuTerrain.HasValue) settings.GpuTerrain = GpuTerrain.Value;
         if (SmoothTerrain.HasValue) settings.SmoothTerrain = SmoothTerrain.Value;
         if (CdQualityArtwork.HasValue) settings.CdQualityArtwork = CdQualityArtwork.Value;
-        if (EnhancedFog.HasValue) settings.EnhancedFog = EnhancedFog.Value;
+        DistanceFogMode fog;
+        if (Enum.TryParse(DistanceFog, true, out fog) && Enum.IsDefined(typeof(DistanceFogMode), fog))
+            settings.DistanceFog = fog;
+        else if (EnhancedFog.HasValue)
+            settings.DistanceFog = EnhancedFog.Value ? ModernEngineSettings.DefaultFog : DistanceFogMode.Original;
         if (!string.IsNullOrEmpty(DrawDistance))
         {
             DrawDistanceMode parsedDist;
@@ -153,7 +158,8 @@ public sealed class ComancheConfig
         GpuTerrain = settings.GpuTerrain;
         SmoothTerrain = settings.SmoothTerrain;
         CdQualityArtwork = settings.CdQualityArtwork;
-        EnhancedFog = settings.EnhancedFog;
+        DistanceFog = settings.DistanceFog.ToString();
+        EnhancedFog = settings.DistanceFog != DistanceFogMode.Original;
         DrawDistance = settings.DrawDistance.ToString();
         WidescreenCockpit = settings.WidescreenCockpit;
         VSync = settings.VSync;

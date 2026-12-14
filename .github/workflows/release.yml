@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0)'
+        description: 'Release tag (e.g. v1.2.0)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.2.0'
 
 permissions:
   contents: write
@@ -39,6 +39,8 @@ jobs:
           Copy-Item 'release\soundfonts' (Join-Path $stage 'soundfonts') -Recurse
           Copy-Item 'release\widescreen' (Join-Path $stage 'widescreen') -Recurse
           Copy-Item 'README.md' $stage
+          Copy-Item 'LICENSE' $stage
+          Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse
           Copy-Item 'src\MeltySynth\LICENSE.txt' (Join-Path $stage 'MeltySynth-LICENSE.txt')
           $zipName = "FeatherHawk-$tag-win64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force
@@ -53,26 +55,26 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $notes = @'
-          # FeatherHawk __TAG__
+          **Volumetric fog is now the default for the Enhanced quality preset.** Mist drifts with mission wind, settles into valleys and catches the light along exposed ridges.
 
-          Native Windows 4K Direct3D 11 Voxel Space engine reimplementation based on reverse engineering *Comanche: Maximum Overkill*.
+          ![Oil Tank Holiday with volumetric fog and traditional voxel terrain](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-valley-fog-panorama-voxel-v12.png)
 
-          > **Note:** Original game CD assets (`CMOBASE` and `COMANCHE`) are not included. Supply your own CD files on first launch.
+          ## Choose your fog
+          Open **Options → Distance Fog** or right-click during flight and select **Modern engine → Distance fog**.
 
-          ## What's new in v1.1
-          - **Minimal HUD** opens up the forward view while keeping both live displays, gauges and warnings along the bottom. Press `Shift+H` to switch back and forth, or use Options or the right-click menu. Your preference is saved.
-          - **Sharper HUD text** keeps the speed and FPS counters evenly scaled at different resolutions.
-          - **Enhanced fog** now blends distant ridges into the sky without streaking cloud edges down the hills. Valley mist also flows continuously across map boundaries.
-          - **Terrain rendering** fixes stretched ground at the bottom of the screen when pitching or banking.
+          - **Volumetric** adds wind-driven mist, terrain shadows and directional sunlight. Enable GPU Voxel Terrain and Haze. Terrain smoothing is optional.
+          - **Enhanced** keeps the v1.1 sky-matched haze and valley mist.
+          - **Original** uses classic distance haze.
 
-          ## Try the screenshot settings
-          To match the [Minimal HUD screenshot](https://github.com/zetarune/featherhawk/blob/__TAG__/assets/screenshots/oiltank-minimal-hud.png), select the Enhanced preset, then turn on **Minimal HUD** and **Smooth Bilinear Terrain** and turn off **HUD FPS Counter**. Smoothing blends terrain heights and colors and is off by default.
+          The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) shows the new fog with traditional voxels and, in the Minimal HUD view, bilinear terrain smoothing.
 
-          ## Installation
-          1. Extract `__ZIP__` anywhere on Windows.
-          2. Run `FeatherHawk.exe` and point the setup dialog to your original *Comanche: Maximum Overkill* CD folder.
+          ## Install or upgrade
+          1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.
+          2. Run `FeatherHawk.exe` and select your original *Comanche: Maximum Overkill* CD folder if prompted. The game data folders `CMOBASE` and `COMANCHE` are required and are not included.
+
+          On upgrade, the old Enhanced setting maps to Volumetric. Original stays Original. You can switch modes at any time.
           '@
           $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME)
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notesFile -Value $notes -Encoding utf8
-          gh release create $env:TAG $env:ZIP_NAME --title "FeatherHawk $env:TAG" --notes-file $notesFile
+          gh release create $env:TAG $env:ZIP_NAME --verify-tag --title "FeatherHawk $env:TAG" --notes-file $notesFile

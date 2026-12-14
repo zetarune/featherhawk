@@ -2768,11 +2768,18 @@ internal sealed class DirectFlight
         ApplyDamage(0);
     }
 
+    // Integrate the mission wind in map space, independently of camera heading and frame rate.
+    internal PointF MistOffset { get; private set; }
+
     private int? ApplyWind(int tick, uint weatherHeading)
     {
         foreach (var wind in winds)
         {
             if (tick < wind.Start || tick > wind.End) continue;
+            double radians = wind.Heading * (Math.PI / 128.0);
+            double drift = wind.Strength / (32.0 * TicksPerSecond * 1024.0);
+            MistOffset = new PointF(MistOffset.X + (float)(Math.Sin(radians) * drift),
+                MistOffset.Y - (float)(Math.Cos(radians) * drift));
             int angle = (int)(unchecked(((uint)wind.Heading << 24) - heading) >> 23);
             int sample = 4;
             if (gust != null)
@@ -3035,6 +3042,8 @@ internal enum QualityPreset
     Custom
 }
 
+internal enum DistanceFogMode { Original, Enhanced, Volumetric }
+
 internal sealed class ModernEngineSettings
 {
     internal string TerrainDetail = "Ultra (GPU)";
@@ -3043,7 +3052,8 @@ internal sealed class ModernEngineSettings
     internal bool GpuTerrain = true;
     internal bool SmoothTerrain = false;
     internal bool CdQualityArtwork = true;
-    internal bool EnhancedFog = true;
+    internal const DistanceFogMode DefaultFog = DistanceFogMode.Volumetric;
+    internal DistanceFogMode DistanceFog = DefaultFog;
     internal DrawDistanceMode DrawDistance = DrawDistanceMode.Infinite;
     internal bool WidescreenCockpit = true;
     internal bool VSync = true;
@@ -3069,7 +3079,7 @@ internal sealed class ModernEngineSettings
     internal QualityPreset DetectQualityPreset()
     {
         if (DrawDistance == DrawDistanceMode.Default &&
-            !EnhancedFog &&
+            DistanceFog == DistanceFogMode.Original &&
             !SmoothTerrain &&
             !CdQualityArtwork &&
             !WidescreenCockpit &&
@@ -3080,7 +3090,7 @@ internal sealed class ModernEngineSettings
             return QualityPreset.Original;
 
         if (DrawDistance == DrawDistanceMode.Infinite &&
-            EnhancedFog &&
+            DistanceFog == DefaultFog &&
             !SmoothTerrain &&
             CdQualityArtwork &&
             WidescreenCockpit &&
@@ -3099,7 +3109,7 @@ internal sealed class ModernEngineSettings
         if (enhanced)
         {
             DrawDistance = DrawDistanceMode.Infinite;
-            EnhancedFog = true;
+            DistanceFog = DefaultFog;
             SmoothTerrain = false;
             CdQualityArtwork = true;
             WidescreenCockpit = true;
@@ -3113,7 +3123,7 @@ internal sealed class ModernEngineSettings
         {
             // Classic DOS visuals & audio at modern high-res presentation with retro blocky sprites
             DrawDistance = DrawDistanceMode.Default;
-            EnhancedFog = false;
+            DistanceFog = DistanceFogMode.Original;
             SmoothTerrain = false;
             CdQualityArtwork = false;
             WidescreenCockpit = false;
@@ -3229,7 +3239,7 @@ internal sealed class DirectFlightWindow : Form
     private readonly ToolStripMenuItem horizonOption, instrumentsOption, compassOption, minimalHudOption;
     private readonly ToolStripMenuItem altitudeStabilizerOption, mixRotorOption, stealthOption;
     private readonly ToolStripMenuItem cloudsOption, hazeOption, reflectionsOption;
-    private ToolStripMenuItem modernWaterOption, trueColorWaterOption, gpuPresentOption, gpuTerrainOption, smoothTerrainOption, cdQualityArtworkOption, enhancedFogOption, widescreenCockpitOption, smoothAudioOption, vsyncOption, fpsCounterOption;
+    private ToolStripMenuItem modernWaterOption, trueColorWaterOption, gpuPresentOption, gpuTerrainOption, smoothTerrainOption, cdQualityArtworkOption, fogMenu, widescreenCockpitOption, smoothAudioOption, vsyncOption, fpsCounterOption;
     private ToolStripMenuItem terrainDetailMenu, renderResolutionMenu, musicSynthMenu, drawDistanceMenu, qualityPresetMenu;
     private DrawDistanceMode activeDrawDistance = DrawDistanceMode.Infinite;
     private MusicSynthMode activeMusicSynth = MusicSynthMode.SoundFont;
@@ -3442,7 +3452,7 @@ internal sealed class DirectFlightWindow : Form
     private void ApplySharedSettings(bool hasGpuTerrain)
     {
         if (cdQualityArtworkOption != null) cdQualityArtworkOption.Checked = sharedSettings.CdQualityArtwork;
-        if (enhancedFogOption != null) enhancedFogOption.Checked = sharedSettings.EnhancedFog;
+        SelectDistanceFog(sharedSettings.DistanceFog);
         SelectDrawDistance(sharedSettings.DrawDistance);
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = sharedSettings.WidescreenCockpit;
         if (vsyncOption != null) vsyncOption.Checked = sharedSettings.VSync;
@@ -3495,7 +3505,7 @@ internal sealed class DirectFlightWindow : Form
         if (gpuTerrainOption != null) sharedSettings.GpuTerrain = gpuTerrainOption.Checked;
         if (smoothTerrainOption != null) sharedSettings.SmoothTerrain = smoothTerrainOption.Checked;
         if (cdQualityArtworkOption != null) sharedSettings.CdQualityArtwork = cdQualityArtworkOption.Checked;
-        if (enhancedFogOption != null) sharedSettings.EnhancedFog = enhancedFogOption.Checked;
+        sharedSettings.DistanceFog = activeFog;
         sharedSettings.DrawDistance = activeDrawDistance;
         if (widescreenCockpitOption != null) sharedSettings.WidescreenCockpit = widescreenCockpitOption.Checked;
         if (vsyncOption != null) sharedSettings.VSync = vsyncOption.Checked;
@@ -3517,6 +3527,18 @@ internal sealed class DirectFlightWindow : Form
         sharedSettings.FlightSpeedPercent = speedPercent;
     }
 
+    private DistanceFogMode activeFog = ModernEngineSettings.DefaultFog;
+
+    private void SelectDistanceFog(DistanceFogMode mode)
+    {
+        activeFog = mode;
+        if (fogMenu != null)
+            foreach (ToolStripMenuItem item in fogMenu.DropDownItems)
+                item.Checked = (DistanceFogMode)item.Tag == mode;
+        refreshScene = true;
+        Invalidate();
+    }
+
     private void SelectDrawDistance(DrawDistanceMode mode)
     {
         activeDrawDistance = mode;
@@ -3530,7 +3552,7 @@ internal sealed class DirectFlightWindow : Form
     private void ApplyFlightQualityPreset(bool enhanced)
     {
         if (smoothTerrainOption != null) smoothTerrainOption.Checked = false;
-        if (enhancedFogOption != null) enhancedFogOption.Checked = enhanced;
+        SelectDistanceFog(enhanced ? ModernEngineSettings.DefaultFog : DistanceFogMode.Original);
         if (cdQualityArtworkOption != null) cdQualityArtworkOption.Checked = enhanced;
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = enhanced;
         if (modernWaterOption != null) modernWaterOption.Checked = enhanced;
@@ -3550,7 +3572,7 @@ internal sealed class DirectFlightWindow : Form
         var snap = new ModernEngineSettings
         {
             DrawDistance = activeDrawDistance,
-            EnhancedFog = enhancedFogOption == null || enhancedFogOption.Checked,
+            DistanceFog = activeFog,
             SmoothTerrain = smoothTerrainOption != null && smoothTerrainOption.Checked,
             CdQualityArtwork = cdQualityArtworkOption == null || cdQualityArtworkOption.Checked,
             WidescreenCockpit = widescreenCockpitOption == null || widescreenCockpitOption.Checked,
@@ -3742,8 +3764,13 @@ internal sealed class DirectFlightWindow : Form
         smoothTerrainOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
         cdQualityArtworkOption = new ToolStripMenuItem("CD quality artwork (smooth HD sprites)") { Checked = true, CheckOnClick = true };
         cdQualityArtworkOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
-        enhancedFogOption = new ToolStripMenuItem("Enhanced atmospheric & valley fog") { Checked = true, CheckOnClick = true };
-        enhancedFogOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
+        fogMenu = new ToolStripMenuItem("Distance fog");
+        foreach (DistanceFogMode mode in Enum.GetValues(typeof(DistanceFogMode)))
+        {
+            var item = new ToolStripMenuItem(mode.ToString()) { Tag = mode, Checked = mode == activeFog };
+            item.Click += (sender, args) => SelectDistanceFog(mode);
+            fogMenu.DropDownItems.Add(item);
+        }
         drawDistanceMenu = new ToolStripMenuItem("Draw distance");
         foreach (var entry in new[] {
             Tuple.Create("Default (Classic)", DrawDistanceMode.Default),
@@ -3799,7 +3826,7 @@ internal sealed class DirectFlightWindow : Form
         menu.DropDownItems.Add(gpuTerrainOption);
         menu.DropDownItems.Add(smoothTerrainOption);
         menu.DropDownItems.Add(cdQualityArtworkOption);
-        menu.DropDownItems.Add(enhancedFogOption);
+        menu.DropDownItems.Add(fogMenu);
         menu.DropDownItems.Add(drawDistanceMenu);
         menu.DropDownItems.Add(widescreenCockpitOption);
         menu.DropDownItems.Add(vsyncOption);
@@ -4163,6 +4190,9 @@ internal sealed class DirectFlightWindow : Form
         bool mapHasWater = source.HasWater || (modernWaterOption != null && modernWaterOption.Checked && source.HasModernWater);
         bool waterChanged = (terrain.WaterVisible || (gpuTerrain && mapHasWater)) && displayedWaterPhase != waterPhase &&
             (reflectionsOption == null || reflectionsOption.Checked);
+        // Still airframes need a new GPU pass as the wind moves the mist.
+        bool mistChanged = gpuTerrain && activeFog == DistanceFogMode.Volumetric &&
+            (hazeOption == null || hazeOption.Checked) && displayedWaterPhase != waterPhase;
         bool shakeChanged = displayedShake != flight.ScreenShake;
         displayedShake = flight.ScreenShake;
         if (!first && !resized && !refreshScene && !waterChanged && lastEye == camera.nativeEye && lastHeading == camera.headingRaw &&
@@ -4182,7 +4212,8 @@ internal sealed class DirectFlightWindow : Form
             int currentFps = (int)Math.Round(measuredFps);
             bool fpsChanged = fpsCounterOption != null && fpsCounterOption.Checked && currentFps != displayedFps;
             if (fpsChanged) displayedFps = currentFps;
-            if (shakeChanged || pulseChanged || tacticalRangeChanged || damageWarningsChanged || displaysChanged ||
+            if (mistChanged) displayedWaterPhase = waterPhase;
+            if (mistChanged || shakeChanged || pulseChanged || tacticalRangeChanged || damageWarningsChanged || displaysChanged ||
                 fpsChanged || (showCdHud && gaugesChanged))
             {
                 if (directGpuPresent && GpuPresentActive) RenderGpuFrame();
@@ -5710,7 +5741,7 @@ internal sealed class DirectFlightWindow : Form
             if (GpuTerrainActive && gpuRenderW > 0 && gpuRenderH > 0)
             {
                 bool smooth = SmoothTerrainEnabled;
-                bool enhancedFog = enhancedFogOption == null || enhancedFogOption.Checked;
+                bool enhancedFog = activeFog != DistanceFogMode.Original;
                 int sliceCount = terrain.BuildGpuSlices(displayedCamera, 100, ultraDetailSelected, smooth, gpuSliceRow0, gpuSliceRow1, activeDrawDistance);
                 Terrain.FillRollsFloat(displayedCamera.rolls, gpuRollsFloat);
                 float bankSlope = (gpuRollsFloat[191] - gpuRollsFloat[0]) / 191f;
@@ -5731,7 +5762,9 @@ internal sealed class DirectFlightWindow : Form
                     chaseView || crashChaseView, displayedWaterPhase,
                     gpuSpriteHasPixels ? gpuSpritePixels : null, gpuSpriteW, gpuSpriteH,
                     enhancedFog: enhancedFog, camDirX: camDirX, camDirY: camDirY,
-                    smoothSprites: CdQualityArtworkEnabled && !(chaseView || crashChaseView));
+                    smoothSprites: CdQualityArtworkEnabled && !(chaseView || crashChaseView),
+                    volumetric: activeFog == DistanceFogMode.Volumetric, mistOffset: flight.MistOffset,
+                    cameraX: displayedCamera.xRaw, cameraY: displayedCamera.yRaw);
             }
             else if (bitmap != null && terrain.RenderedPixels != null)
                 d3dPresenter.DrawScene(terrain.RenderedPixels, bitmap.Width, bitmap.Height, rect, displayedShake);

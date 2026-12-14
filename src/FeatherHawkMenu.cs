@@ -713,7 +713,7 @@ internal sealed class ComancheMenuWindow : Form
             new[] { "Terrain Detail", settings.TerrainDetail },
             new[] { "Render Resolution", settings.RenderHeightLimit + "p" },
             new[] { "Draw Distance", FormatDrawDistanceLabel() },
-            new[] { "Distance Fog", settings.EnhancedFog ? "ENHANCED" : "ORIGINAL" },
+            new[] { "Distance Fog", settings.DistanceFog.ToString().ToUpperInvariant() },
             new[] { "GPU Voxel Terrain", settings.GpuTerrain ? "ON" : "OFF" },
             new[] { "Smooth Bilinear Terrain", settings.SmoothTerrain ? "ON" : "OFF" },
             new[] { "CD Quality Artwork", settings.CdQualityArtwork ? "ON" : "OFF" },
@@ -758,7 +758,7 @@ internal sealed class ComancheMenuWindow : Form
                 string val = rows[i][1];
                 byte vc = val == "OFF" ? inks['o']
                     : val == "CUSTOM" ? inks['b']
-                    : (val == "Ultra (GPU)" || val == "2160p" || val == "ON" || val == "ALL ON" || val == "SF2 (MELTYSYNTH)" || val == "16:9 EXTENDED" || val == "FAR" || val == "INFINITE" || val == "ENHANCED") ? inks['y']
+                    : (val == "Ultra (GPU)" || val == "2160p" || val == "ON" || val == "ALL ON" || val == "SF2 (MELTYSYNTH)" || val == "16:9 EXTENDED" || val == "FAR" || val == "INFINITE" || val == "VOLUMETRIC" || val == "ENHANCED") ? inks['y']
                     : inks['w'];
                 int vw = font.MeasureMenuText(val);
                 font.DrawMenuText(img, px + pw - vw - 10, y, vc, val, inks);
@@ -1177,7 +1177,7 @@ internal sealed class ComancheMenuWindow : Form
                 int distCount = 3;
                 settings.DrawDistance = (DrawDistanceMode)(((int)settings.DrawDistance + dir + distCount) % distCount);
                 break;
-            case 4: settings.EnhancedFog = !settings.EnhancedFog; break;
+            case 4: settings.DistanceFog = (DistanceFogMode)(((int)settings.DistanceFog + dir + 3) % 3); break;
             case 5: settings.GpuTerrain = !settings.GpuTerrain; break;
             case 6: settings.SmoothTerrain = !settings.SmoothTerrain; break;
             case 7: settings.CdQualityArtwork = !settings.CdQualityArtwork; break;

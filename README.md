@@ -2,25 +2,27 @@
   <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
 </p>
 
-# FeatherHawk (v1.1)
+# FeatherHawk (v1.2)
 
 **FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
-> **Note:** FeatherHawk contains no copyrighted game assets. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
+> **Note:** The original game data is not bundled. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
+
+**New in v1.2** — The **Enhanced** quality preset now uses **Volumetric** fog. Mist drifts with the wind, gathers over low ground and darkens behind ridges. To keep the v1.1 look, choose **Enhanced** under **Distance Fog**.
 
 ## Screenshots
 
-![Minimal HUD over the Oil Tank Holiday valley with enhanced fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud.png)
+![Minimal HUD over the Oil Tank Holiday valley with volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-v12.png)
 
-**Minimal HUD** in *Oil Tank Holiday* with **Enhanced fog** and **Smooth Bilinear Terrain** enabled. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
+**Minimal HUD** in *Oil Tank Holiday* with **Volumetric fog** and **Smooth Bilinear Terrain** enabled. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
-The gameplay screenshots below use traditional voxel terrain with **Smooth Bilinear Terrain** off and **Enhanced fog** on.
+The gameplay screenshots below use traditional voxel terrain with **Smooth Bilinear Terrain** off and **Volumetric fog** on.
 
 | | |
 | :---: | :---: |
-| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
-| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit-voxel.png)<br>**Oil Tank Holiday** — Approaching the riverside depot below the misty ridgeline | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
-| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine.png)<br>**Options & Modern Engine** — One-click `ENHANCED`/`ORIGINAL` presets, draw distance slider & audio synth |
+| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-v12.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-v12.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
+| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit-voxel-v12.png)<br>**Oil Tank Holiday** — Approaching the riverside depot below the misty ridgeline | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-v12.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
+| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-v12.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v12.png)<br>**Options & Modern Engine** — The Enhanced preset with Volumetric fog and traditional voxels |
 
 ## Quick Start
 
@@ -37,7 +39,8 @@ The gameplay screenshots below use traditional voxel terrain with **Smooth Bilin
 - **1:1 Original Gameplay & Mission Parity:** Reads all 100 missions across 10 campaigns (`0.MIS`–`9.MIS`), briefings, pilot rosters (`COMANCHE.NAM`), demos (`DEMO0.SCR`–`DEMO3.SCR`), flight physics, weapons, countermeasures, targeting, weather, and debriefs directly from the original CD assets.
 - **Minimal HUD** keeps the compass, flight cues and both live cockpit displays visible while opening up the forward view. Toggle it with `Shift+H`, in Options or from the in-flight right-click menu.
 - **Bilinear terrain smoothing** blends the height and color of neighboring terrain cells for smoother slopes and ridgelines. Enable **Smooth Bilinear Terrain** in Options with GPU Voxel Terrain active. Both quality presets leave it off by default.
-- **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. Version 1.1 fixes vertical bands from cloud edges and foreground stretching during pitch and bank.
+- **Volumetric fog** is the default for the Enhanced quality preset. It follows the terrain and mission wind. Low mist gathers in valleys, with cooler shadows behind ridges and brighter haze toward the sun. Select **Distance Fog → Volumetric** in Options or the in-flight **Modern engine** menu with GPU Voxel Terrain and Haze enabled.
+- **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. This is the previous default from v1.1.
 - **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
 - **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
 - **Modern 48 kHz Stereo Audio Engine:**
@@ -91,7 +94,11 @@ FeatherHawk supports native analog flight via Windows **XInput** (`xinput1_4.dll
 
 ## Options, Quality Presets & In-Flight Menu
 
-All settings are saved automatically to `release/featherhawk-config.json` and can be changed either from **Main Menu → Options & Modern Engine** or live mid-flight via the **right-click context menu**.
+All settings are saved automatically to `featherhawk-config.json` beside the executable and can be changed either from **Main Menu → Options & Modern Engine** or live mid-flight via the **right-click context menu**.
+
+### Upgrading from v1.1
+
+Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when updating the portable build. The old Enhanced fog setting maps to Volumetric, and Original stays Original. Once you choose a fog mode in v1.2, FeatherHawk remembers it.
 
 ### Overall Quality Presets
 
@@ -100,7 +107,7 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 | Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (Modern Defaults) |
 | --- | --- | --- |
 | **Draw Distance** | `DEFAULT` (classic range) | `INFINITE` (horizon range) |
-| **Distance Fog** | `ORIGINAL` (classic haze) | `ENHANCED` (volumetric + valley mist) |
+| **Distance Fog** | `ORIGINAL` (classic haze) | `VOLUMETRIC` (wind-driven valley mist) |
 | **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (1080p bilinear; crisp chase heli) |
 | **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
 | **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
@@ -117,7 +124,7 @@ Available in **Options & Modern Engine** and **Right-click → Modern engine** (
 | **Terrain Detail** | `Ultra (GPU)` | Selects voxel slice density: original CD `Low` / `Medium` / `High` (`.DTL` tables) or `Ultra (GPU)` (640–1,280 hardware compute-shader slices for smooth slopes with minimal popping). |
 | **Render Resolution** | `2160p` | Caps internal 3D render height (`720p`, `1080p`, `1440p`, or native `2160p` 4K). |
 | **Draw Distance** | `INFINITE` | 3-stop slider controlling terrain draw range: `DEFAULT` (1.0× classic DOS / 640 GPU slices), `FAR` (2.5× / 960 slices), or `INFINITE` (5.5× / 1,280 slices to the distant horizon). |
-| **Distance Fog** | `ENHANCED` | Switches between classic DOS linear palette fog (`ORIGINAL`) and GPU `ENHANCED` atmospheric perspective: sky-horizon matched Beer-Lambert haze, sun-aligned directional scatter, and biome-aware drifting valley mist between mountain ridges. |
+| **Distance Fog** | `VOLUMETRIC` | Choose `ORIGINAL` for classic haze, `ENHANCED` for sky-matched distance fog, or `VOLUMETRIC` for wind-driven mist with terrain shadows. Volumetric requires GPU Voxel Terrain and works with either terrain smoothing setting. |
 | **GPU Presentation (Direct3D 11)** | `ON` | Uses Direct3D 11 hardware swapchain presentation with sharp-bilinear/integer cockpit scaling. Turning OFF falls back to WinForms GDI+ software blitting (in-flight menu only). |
 | **GPU Voxel Terrain (Direct3D 11)** | `ON` | Runs the Voxel Space raycaster, fog, sprite composite, and water reflections on the GPU via HLSL compute shaders (`cs_5_0`). Turning OFF falls back to the CPU software renderer. |
 | **Smooth Bilinear Terrain** | `OFF` | Applies bilinear height & color filtering across terrain cells to soften blocky voxel steps (kept OFF by default to preserve the crisp classic voxel look). |
@@ -147,7 +154,7 @@ Right-clicking anywhere during flight also exposes the original Comanche simulat
 | | **Rotor mixed with cyclic** | Automatically adds mild rotor/pedal yaw coordination when banking with the cyclic stick. |
 | | **Stealth mode** | Enables stealth avionics profile (reduces enemy radar detection range as in original Comanche options). |
 | **Environment** | **Clouds** | Toggles the scrolling panoramic CD sky cloud layer (`OFF` renders a clear cloudless sky). |
-| | **Haze** | Master toggle for distance fog/haze (`OFF` disables both original and enhanced distance fog). |
+| | **Haze** | Master toggle for distance fog/haze (`OFF` disables all three fog modes). |
 | | **Water reflections** | Master toggle for water reflections on both classic `W` water maps and modern classic-map water. |
 
 ### Main Menu Options Only
