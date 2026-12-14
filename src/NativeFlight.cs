@@ -787,6 +787,38 @@ internal sealed class CdWeather
         return bit;
     }
 
+    // The GPU sprite pass only reads terrain depth under precipitation. Populate
+    // both particle layers before drawing sprites, which can then overwrite depth.
+    internal void PrepareParticleDepth(byte[] depth, byte[] silhouette, int width, int height,
+        int visible, int pitch, byte[] rolls)
+    {
+        for (int i = 0; i < particles.Length; i++)
+        {
+            var p = particles[i];
+            int col = p.X - 32;
+            if (!p.Drawn || (uint)col >= 192) continue;
+            int offset = pitch + unchecked((sbyte)rolls[col]);
+            int bottom = 214 - p.Y - offset;
+            int left = Terrain.ProjectionColumnStart(col, width);
+            int right = Terrain.ProjectionColumnStart(col + 1, width);
+            for (int row = Math.Max(0, bottom - (i >= 224 ? 1 : 0)); row <= bottom && row < 214; row++)
+            {
+                // Each column stores the running maximum projected height.
+                int low = 0, high = visible, threshold = Math.Max(1, 214 - row - offset);
+                while (low < high)
+                {
+                    int mid = (low + high) / 2;
+                    if (silhouette[mid * 192 + col] >= threshold) high = mid;
+                    else low = mid + 1;
+                }
+                int end = Terrain.ProjectionRowStart(row + 1, height);
+                for (int y = Terrain.ProjectionRowStart(row, height); y < end; y++)
+                for (int x = left; x < right; x++)
+                    depth[y * width + x] = (byte)low;
+            }
+        }
+    }
+
     internal bool Draw(int[] pixels, byte[] terrainDepth, int width, int height, int visible,
         int pitch, byte[] rolls, byte[] waterMask, bool foreground, bool alphaOverlay = false, float[] spriteDistance = null)
     {
@@ -925,8 +957,86 @@ internal sealed class CdFlightDemo
     }
 }
 
+// One timing curve per frame for the camera, actors, shadows and marker.
+// A short blend carries velocity through a tick boundary. A second, longer
+// correction smooths acceleration without delaying steady motion any further.
+internal struct MotionPhase
+{
+    private const double Delay = 1.0 / 16; // 4.17 ms at 15 Hz and normal speed
+    private const double Window = 2 * Delay;
+    private const double Bias = 1 - 2 * Delay;
+    // Join two parabolas with equal velocity, ending at (1 - Delay) with unit slope.
+    private static readonly double Curvature = Bias + Math.Sqrt(1 + Bias * Bias);
+    private static readonly double Join = (1 + 1 / Curvature) / 2;
+    private readonly double current, prior, tail;
+    internal readonly bool Smooth;
+
+    internal MotionPhase(double t, bool smooth)
+    {
+        Smooth = smooth;
+        if (!smooth) { current = t; prior = tail = 0; return; }
+        double remaining = Math.Max(0, Window - t);
+        tail = remaining * remaining / (2 * Window);
+        current = t < Join ? Curvature * t * t / 2 :
+            t - Delay - Curvature * (1 - t) * (1 - t) / 2;
+        prior = current - t + Delay;
+    }
+
+    private double Displacement(double delta, double previous)
+    {
+        if (!Smooth) return delta * current;
+        // Limit the incoming tangent to avoid overshoot on stops and reversals.
+        // Fade the excess over the short window so the position stays continuous.
+        double tangent = delta >= 0 ? Math.Max(0, Math.Min(previous, 2 * delta))
+                                    : Math.Min(0, Math.Max(previous, 2 * delta));
+        return delta * current - tangent * prior - (previous - tangent) * tail;
+    }
+
+    internal uint Position(uint from, uint to, int previousDelta)
+    {
+        int delta = unchecked((int)(to - from));
+        return unchecked(from + (uint)(int)Displacement(delta, previousDelta));
+    }
+
+    internal double Value(double from, double to, double previousDelta)
+    {
+        return from + Displacement(to - from, previousDelta);
+    }
+}
+
+// Stored on the object, never on a recycled slot. New objects start at their current pose.
+internal struct RenderHistory
+{
+    private uint x, y;
+    private int z, dx, dy, dz;
+    private bool valid;
+
+    internal void Capture(uint east, uint south, int elevation, bool continuous = true)
+    {
+        bool prior = continuous && valid;
+        dx = prior ? unchecked((int)(east - x)) : 0;
+        dy = prior ? unchecked((int)(south - y)) : 0;
+        dz = prior ? elevation - z : 0;
+        x = east; y = south; z = elevation; valid = true;
+    }
+
+    internal bool Moved(uint east, uint south, int elevation)
+    {
+        return valid && (east != x || south != y || elevation != z || dx != 0 || dy != 0 || dz != 0);
+    }
+
+    internal void Sample(MotionPhase phase, ref uint east, ref uint south, ref float elevation)
+    {
+        if (!valid || !phase.Smooth) return;
+        east = phase.Position(x, east, dx);
+        south = phase.Position(y, south, dy);
+        elevation = (float)phase.Value(z, elevation, dz);
+    }
+}
+
 internal sealed class CdGroundTarget
 {
+    internal RenderHistory History;
     internal int ObjectSlot;
     internal readonly Point Position;
     internal int Elevation { get; private set; }
@@ -1415,6 +1525,7 @@ internal sealed class CdGroundTarget
 
 internal sealed class CdBallisticRound
 {
+    internal RenderHistory History;
     internal int ObjectSlot;
     internal const int TransientSlotCount = 80;
     private readonly int dx, dy;
@@ -1870,6 +1981,17 @@ internal sealed class DirectFlight
     private int engineGaugeValue = 15;
     private uint previousX, previousY, previousHeading;
     private int previousEye, previousRoll, previousPitch;
+    private int lastDx, lastDy, lastHeadingDelta, lastEyeDelta, lastRollDelta, lastPitchDelta;
+
+    internal void CaptureViewMotion(bool continuous)
+    {
+        lastDx = continuous ? unchecked((int)(x - previousX)) : 0;
+        lastDy = continuous ? unchecked((int)(y - previousY)) : 0;
+        lastHeadingDelta = continuous ? unchecked((int)(heading - previousHeading)) : 0;
+        lastEyeDelta = continuous ? eye - previousEye : 0;
+        lastRollDelta = continuous ? roll - previousRoll : 0;
+        lastPitchDelta = continuous ? pitch - previousPitch : 0;
+    }
 
     static DirectFlight()
     {
@@ -2885,12 +3007,6 @@ internal sealed class DirectFlight
         previousPitch = pitch;
     }
 
-    private static uint InterpolateWrapped(uint from, uint to, double fraction)
-    {
-        int displacement = unchecked((int)(to - from));
-        return unchecked(from + (uint)(int)(displacement * fraction));
-    }
-
     internal static byte[] HudHorizonOffsets(int bank, int pitch)
     {
         const int firstColumnPair = 122 / 2;
@@ -2916,12 +3032,45 @@ internal sealed class DirectFlight
         return rows;
     }
 
+    // Keep the integer camera for CD visibility, instruments and simulation queries.
+    private static double ViewTilt(int roll, int pitch, CdCockpitView view, out int bank)
+    {
+        bank = roll;
+        double tilt = pitch;
+        switch (view)
+        {
+            case CdCockpitView.Left: bank = 4 * pitch; tilt = -roll / 4.0; break;
+            case CdCockpitView.Right: bank = -4 * pitch; tilt = roll / 4.0; break;
+            case CdCockpitView.Rear: bank = -roll; tilt = -pitch; break;
+        }
+        double limit = Math.Max(0, 33 - Math.Abs(bank) / 4.0);
+        return Math.Max(-limit, Math.Min(limit, tilt));
+    }
+
+    internal void SmoothView(Camera camera, MotionPhase phase, CdCockpitView view)
+    {
+        // Limit each pose before smoothing. Clipping the interpolated pitch instead
+        // introduces a sudden stop when the aircraft reaches its bank-dependent limit.
+        int priorBank, startBank, endBank;
+        double prior = ViewTilt(previousRoll - lastRollDelta, previousPitch - lastPitchDelta, view, out priorBank);
+        double start = ViewTilt(previousRoll, previousPitch, view, out startBank);
+        double end = ViewTilt(roll, pitch, view, out endBank);
+        camera.BankSlope = (float)(phase.Value(startBank, endBank, startBank - priorBank) / 256);
+        camera.ViewPitch = (float)phase.Value(start, end, start - prior);
+        camera.ViewEye = (float)(1 + phase.Value(previousEye, eye, lastEyeDelta) * 0.5);
+    }
+
     internal Camera Snapshot(double fraction = 1, CdCockpitView view = CdCockpitView.Forward)
     {
-        uint flightHeading = InterpolateWrapped(previousHeading, heading, fraction);
+        return Snapshot(new MotionPhase(fraction, false), view);
+    }
+
+    internal Camera Snapshot(MotionPhase phase, CdCockpitView view)
+    {
+        uint flightHeading = phase.Position(previousHeading, heading, lastHeadingDelta);
         uint viewHeading = flightHeading;
-        int viewRoll = (int)Math.Round(previousRoll + (roll - previousRoll) * fraction);
-        int viewPitch = (int)Math.Round(previousPitch + (pitch - previousPitch) * fraction);
+        int viewRoll = (int)Math.Round(phase.Value(previousRoll, roll, lastRollDelta));
+        int viewPitch = (int)Math.Round(phase.Value(previousPitch, pitch, lastPitchDelta));
         int forwardRoll = viewRoll;
         switch (view)
         {
@@ -2953,13 +3102,13 @@ internal sealed class DirectFlight
             sine = (int)(Math.Sin(angle) * Int32.MaxValue);
             cosine = (int)(Math.Cos(angle) * Int32.MaxValue);
         }
-        int viewEye = (int)Math.Round(previousEye + (eye - previousEye) * fraction);
+        int viewEye = (int)Math.Round(phase.Value(previousEye, eye, lastEyeDelta));
         int pitchLimit = 33 - Math.Abs(viewRoll) / 4;
         int pitchRows = Clamp(viewPitch, -pitchLimit, pitchLimit);
         int bankRows = viewRoll * 96 / 256;
         byte[] rolls = SceneRollOffsets(viewRoll);
         return new Camera {
-            xRaw = InterpolateWrapped(previousX, x, fraction), yRaw = InterpolateWrapped(previousY, y, fraction),
+            xRaw = phase.Position(previousX, x, lastDx), yRaw = phase.Position(previousY, y, lastDy),
             sine = sine, cosine = cosine,
             headingRaw = flightHeading, nativeViewHeading = view == CdCockpitView.Forward ? (uint?)null : viewHeading,
             skyPhase = (int)((unchecked(~viewHeading - 0x30000000u) >> 23) & 0x1fe),
@@ -3412,7 +3561,10 @@ internal sealed class DirectFlightWindow : Form
             AddModernEngineMenu();
             ContextMenuStrip = hudMenu;
         }
-        timer.Tick += (sender, args) => Advance();
+        // Use the idle loop's direct present path for Enhanced timer frames too.
+        // A deferred WM_PAINT can otherwise present a stale frame after a newer idle frame.
+        timer.Tick += (sender, args) => AdvanceAndPresent(Visible && GpuTerrainActive &&
+            CurrentQualityPreset() == QualityPreset.Enhanced);
         Shown += (sender, args) => StartSession();
     }
 
@@ -3622,25 +3774,30 @@ internal sealed class DirectFlightWindow : Form
         Invalidate();
     }
 
+    private readonly ModernEngineSettings presentationSettings = new ModernEngineSettings();
+
+    private QualityPreset CurrentQualityPreset()
+    {
+        var snap = presentationSettings;
+        snap.DrawDistance = activeDrawDistance;
+        snap.DistanceFog = activeFog;
+        snap.Lighting = lighting;
+        snap.SmoothTerrain = smoothTerrainOption != null && smoothTerrainOption.Checked;
+        snap.CdQualityArtwork = cdQualityArtworkOption == null || cdQualityArtworkOption.Checked;
+        snap.WidescreenCockpit = widescreenCockpitOption == null || widescreenCockpitOption.Checked;
+        snap.WaterReflections = reflectionsOption == null || reflectionsOption.Checked;
+        snap.ModernWater = modernWaterOption != null && modernWaterOption.Checked;
+        snap.TrueColorWater = trueColorWaterOption != null && trueColorWaterOption.Checked;
+        snap.MusicSynth = activeMusicSynth;
+        snap.SpatialAudio = spatialAudioOption == null || spatialAudioOption.Checked;
+        snap.SmoothAudio = smoothAudioOption == null || smoothAudioOption.Checked;
+        return snap.DetectQualityPreset();
+    }
+
     private void UpdateQualityPresetMenuChecks()
     {
         if (qualityPresetMenu == null) return;
-        var snap = new ModernEngineSettings
-        {
-            DrawDistance = activeDrawDistance,
-            DistanceFog = activeFog,
-            Lighting = lighting,
-            SmoothTerrain = smoothTerrainOption != null && smoothTerrainOption.Checked,
-            CdQualityArtwork = cdQualityArtworkOption == null || cdQualityArtworkOption.Checked,
-            WidescreenCockpit = widescreenCockpitOption == null || widescreenCockpitOption.Checked,
-            WaterReflections = reflectionsOption == null || reflectionsOption.Checked,
-            ModernWater = modernWaterOption != null && modernWaterOption.Checked,
-            TrueColorWater = trueColorWaterOption != null && trueColorWaterOption.Checked,
-            MusicSynth = activeMusicSynth,
-            SpatialAudio = spatialAudioOption == null || spatialAudioOption.Checked,
-            SmoothAudio = smoothAudioOption == null || smoothAudioOption.Checked
-        };
-        QualityPreset active = snap.DetectQualityPreset();
+        QualityPreset active = CurrentQualityPreset();
         foreach (ToolStripMenuItem item in qualityPresetMenu.DropDownItems)
             item.Checked = item.Tag is QualityPreset && (QualityPreset)item.Tag == active;
     }
@@ -3989,6 +4146,10 @@ internal sealed class DirectFlightWindow : Form
 
     private void ResetFlight(bool? initialStealth = null)
     {
+        hasMotionHistory = false;
+        tacticalImageTick = -1;
+        tacticalImageTarget = null;
+        tacticalImagePose = null;
         bool automaticChaff = flight != null && flight.AutomaticChaff;
         bool automaticFlares = flight != null && flight.AutomaticFlares;
         bool missileCamera = flight == null || flight.MissileCameraEnabled;
@@ -4057,12 +4218,38 @@ internal sealed class DirectFlightWindow : Form
 
     private void Advance() { AdvanceAndPresent(false); }
 
+    private bool hasMotionHistory;
+
+    private void CaptureMotion()
+    {
+        flight.CaptureViewMotion(hasMotionHistory);
+        foreach (var actor in flight.GroundTargets)
+            actor.History.Capture(actor.X, actor.Y, actor.Elevation, hasMotionHistory);
+        for (int i = 0; i < flight.BallisticRounds.Count; i++)
+        {
+            var r = flight.BallisticRounds[i];
+            r.History.Capture(r.X, r.Y, r.Elevation, hasMotionHistory);
+        }
+        hasMotionHistory = true;
+    }
+
+    private bool MovingSprites()
+    {
+        if (flight.BallisticRounds.Count > 0) return true;
+        foreach (var a in flight.GroundTargets)
+            if (a.Active && a.History.Moved(a.X, a.Y, a.Elevation)) return true;
+        return false;
+    }
+
     private bool AdvanceAndPresent(bool directGpuPresent)
     {
         if (!clock.IsRunning) return false;
         double now = clock.Elapsed.TotalSeconds;
         CollectFlightTime(now);
         const double step = 1.0 / DirectFlight.TicksPerSecond;
+        bool enhanced = CurrentQualityPreset() == QualityPreset.Enhanced;
+        bool interpolate = enhanced && GpuTerrainActive;
+        if (!interpolate) hasMotionHistory = false;
         audioCues.Clear();
         bool tacticalRangeChanged = false;
         int demoDisplayUpdates = 0;
@@ -4080,7 +4267,7 @@ internal sealed class DirectFlightWindow : Form
             int analogPedal = 0;
             var controllerButtons = (WindowsController.Buttons)0;
             Point analogCyclic = !demoInput.HasValue && controllerOption != null && controllerOption.Checked
-                ? WindowsController.ReadFlightControls(out analogPedal, out controllerButtons) : Point.Empty;
+                ? WindowsController.ReadFlightControls(out analogPedal, out controllerButtons, enhanced) : Point.Empty;
             var pressedButtons = UpdateControllerButtons(controllerButtons);
             int cycleDirection = targetCyclePending;
             if (cycleDirection == 0 && (pressedButtons & WindowsController.Buttons.SelectTarget) != 0)
@@ -4138,6 +4325,7 @@ internal sealed class DirectFlightWindow : Form
             if (stealthOption != null) flight.StealthMode = stealthOption.Checked;
             int previousCrashFallTicks = flight.CrashFallTicks;
             Point keyboardCyclic = ReadKeyboardCyclic();
+            if (interpolate) CaptureMotion();
             flight.Step(keyboardCyclic.Y, keyboardCyclic.X,
                 demoInput.HasValue ? 0 :
                     (((!AlternateKeyboard && held.Contains(Keys.R)) || held.Contains(Keys.Delete)) ? 1 : 0) -
@@ -4198,6 +4386,7 @@ internal sealed class DirectFlightWindow : Form
                 if (demo != null) demoDisplayUpdates = 2;
                 else for (int page = 0; page < 2 && !flight.FlightEnded; page++)
                 {
+                    if (interpolate) CaptureMotion();
                     flight.Step(0, 0, 0, updateVerticalGauge: false, useSimulationTimer: !liveDosTimer, sampleMissileWarning: false);
                     ClearDisruptedTargetLock();
                     audioCues.AddRange(flight.AudioCues);
@@ -4219,11 +4408,27 @@ internal sealed class DirectFlightWindow : Form
         if (flight.FlightEnded) pending = 0;
         if (flight.FlightEnded && !debriefLoaded) LoadDebrief();
         UpdateMusic(now);
-        Camera camera = flight.Snapshot(flight.FlightEnded ? 1 : pending / step,
-            showCdCockpit && !ExternalViewActive ? cockpitView : CdCockpitView.Forward);
+        double fraction = flight.FlightEnded ? 1 : pending / step;
+        var viewMode = showCdCockpit && !ExternalViewActive ? cockpitView : CdCockpitView.Forward;
+        bool stabilize = interpolate && hasMotionHistory && !flight.FlightEnded;
+        var phase = new MotionPhase(fraction, stabilize);
+        Camera camera = flight.Snapshot(phase, viewMode);
         Camera playerPose = camera;
         if (chaseView || crashChaseView) camera = flight.ChaseCamera(camera, playerVisual[0]);
         else if (fixedCamera.HasValue) camera = flight.FixedCamera(camera, playerVisual[0], fixedCamera.Value);
+        if (interpolate)
+        {
+            camera.SmoothMotion = true;
+            camera.Motion = phase;
+            playerPose.SmoothMotion = true;
+            playerPose.Motion = phase;
+            if (!ExternalViewActive) flight.SmoothView(camera, phase, viewMode);
+            if (hasMotionHistory && !flight.FlightEnded && MovingSprites()) refreshScene = true;
+        }
+        if (displayedCamera != null && (camera.SmoothMotion != displayedCamera.SmoothMotion ||
+            (interpolate && (camera.ViewPitch != displayedCamera.ViewPitch ||
+             camera.ViewEye != displayedCamera.ViewEye || camera.BankSlope != displayedCamera.BankSlope))))
+            refreshScene = true;
         int collective = flight.CollectivePercent;
         bool mapVisible = (leftDisplayMode == CdDisplayMode.Map && !flight.LeftDisplayFailed) ||
             (rightDisplayMode == CdDisplayMode.Map && !flight.RightDisplayFailed);
@@ -4398,6 +4603,8 @@ internal sealed class DirectFlightWindow : Form
         return true;
     }
 
+    private int[] motionOrder, motionRanks;
+
     private int[] RenderObjectRanks(Camera camera)
     {
         if (scenePlacements == null) return null;
@@ -4405,11 +4612,21 @@ internal sealed class DirectFlightWindow : Form
         foregroundObjectDepths.Clear();
         if (!flight.UpdateProjectedSlotDepths(camera, scenePlacements, renderObjectDepths,
             foregroundDepths: foregroundObjectDepths)) return null;
-        int[] order = OrderObjectSlots(renderObjectDepths);
-        var ranks = new int[order.Length];
+        bool reuse = displayedCamera != null && displayedCamera.SmoothMotion;
+        if (reuse && motionOrder == null)
+        {
+            motionOrder = new int[renderObjectDepths.Length];
+            motionRanks = new int[renderObjectDepths.Length];
+        }
+        int[] order = OrderObjectSlots(renderObjectDepths, reuse ? motionOrder : null);
+        var ranks = reuse ? motionRanks : new int[order.Length];
         for (int i = 1; i < order.Length; i++) ranks[order[i]] = order.Length - i;
         return ranks;
     }
+
+    private int tacticalImageTick = -1;
+    private CdGroundTarget tacticalImageTarget;
+    private Camera tacticalImagePose;
 
     private void UpdateTacticalCamera(CdGroundTarget target)
     {
@@ -4420,7 +4637,17 @@ internal sealed class DirectFlightWindow : Form
         var camera = enabled ? flight.TacticalCamera(target) : null;
         tacticalCameraVisible = camera != null;
         tacticalCameraRange = tacticalCameraVisible ? camera.TargetCameraRange : null;
-        if (!tacticalCameraVisible) return;
+        if (!tacticalCameraVisible) { tacticalImageTick = -1; return; }
+        // The inset is a separate CPU render of a tick-based camera. Reuse it
+        // between ticks while the main view and marker continue moving.
+        bool reuse = displayedCamera != null && displayedCamera.SmoothMotion;
+        if (reuse && tacticalImageTick == flight.FlightTicks && tacticalImageTarget == target &&
+            tacticalImagePose != null && tacticalImagePose.xRaw == camera.xRaw &&
+            tacticalImagePose.yRaw == camera.yRaw && tacticalImagePose.headingRaw == camera.headingRaw &&
+            tacticalImagePose.nativeEye == camera.nativeEye) return;
+        tacticalImageTick = reuse ? flight.FlightTicks : -1;
+        tacticalImageTarget = target;
+        tacticalImagePose = camera;
         if (tacticalCameraBitmap == null)
             tacticalCameraBitmap = new Bitmap(160, 88, PixelFormat.Format32bppRgb);
         tacticalTerrain.Render(camera, tacticalCameraBitmap, 100, hazeOption.Checked, worldSprites: worldSprites,
@@ -4896,10 +5123,10 @@ internal sealed class DirectFlightWindow : Form
         return -1;
     }
 
-    internal static int[] OrderObjectSlots(int[] depths)
+    internal static int[] OrderObjectSlots(int[] depths, int[] workspace = null)
     {
         // The CD visits the sorted slots backwards. A tied lock goes to the last eligible slot visited.
-        int[] order = new int[depths.Length];
+        int[] order = workspace ?? new int[depths.Length];
         for (int slot = 1; slot < order.Length; slot++) order[slot] = slot;
         for (int end = order.Length - 1; end > 1; end--)
         {
@@ -5238,7 +5465,7 @@ internal sealed class DirectFlightWindow : Form
             graphics.ScaleTransform(view.Width / 960f, view.Height / 540f);
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            if (terrain.NativeTargetAnchor.HasValue)
+            if (terrain.NativeTargetAnchor.HasValue && !terrain.SmoothTargetAnchor.HasValue)
             {
                 var markerState = graphics.Save();
                 try
@@ -5850,8 +6077,17 @@ internal sealed class DirectFlightWindow : Form
                 bool smooth = SmoothTerrainEnabled;
                 bool enhancedFog = activeFog != DistanceFogMode.Original;
                 int sliceCount = terrain.BuildGpuSlices(displayedCamera, 100, ultraDetailSelected, smooth, gpuSliceRow0, gpuSliceRow1, activeDrawDistance);
-                Terrain.FillRollsFloat(displayedCamera.rolls, gpuRollsFloat);
-                float bankSlope = (gpuRollsFloat[191] - gpuRollsFloat[0]) / 191f;
+                float bankSlope;
+                if (displayedCamera.BankSlope.HasValue)
+                {
+                    bankSlope = displayedCamera.BankSlope.Value;
+                    for (int i = 0; i < 192; i++) gpuRollsFloat[i] = (i - 96) * bankSlope;
+                }
+                else
+                {
+                    Terrain.FillRollsFloat(displayedCamera.rolls, gpuRollsFloat);
+                    bankSlope = (gpuRollsFloat[191] - gpuRollsFloat[0]) / 191f;
+                }
                 bool classicWater = source.HasWater;
                 bool modernWater = !classicWater && source.HasModernWater && (modernWaterOption != null && modernWaterOption.Checked);
                 bool reflectWater = reflectionsOption == null || reflectionsOption.Checked;
@@ -5861,7 +6097,9 @@ internal sealed class DirectFlightWindow : Form
                 float camDirY = (float)(-displayedCamera.cosine / dirMag);
                 d3dPresenter.RenderGpuTerrain(gpuRenderW, gpuRenderH, rect, displayedShake,
                     gpuSliceRow0, gpuSliceRow1, sliceCount, gpuRollsFloat,
-                    displayedCamera.nativeEye.Value, displayedCamera.nativePitch, displayedCamera.skyBias,
+                    displayedCamera.ViewEye ?? displayedCamera.nativeEye.Value,
+                    displayedCamera.ViewPitch ?? displayedCamera.nativePitch,
+                    displayedCamera.ViewPitch ?? displayedCamera.skyBias,
                     Terrain.ComputeSkyPhaseFloat(displayedCamera), bankSlope,
                     hazeOption == null || hazeOption.Checked,
                     cloudsOption == null || cloudsOption.Checked,
@@ -5919,7 +6157,7 @@ internal sealed class DirectFlightWindow : Form
             }
 
             bool unmountedCdHud = showCdHud && !ExternalViewActive && !unobstructedView &&
-                (terrain.NativeTargetAnchor.HasValue || (TargetLockView && !mountedHud));
+                ((terrain.NativeTargetAnchor.HasValue && !terrain.SmoothTargetAnchor.HasValue) || (TargetLockView && !mountedHud));
             bool needsOverlay = unmountedCdHud || showFlightTelemetry;
             if (needsOverlay)
             {
@@ -5935,6 +6173,8 @@ internal sealed class DirectFlightWindow : Form
                 }
                 d3dPresenter.DrawOverlay(gpuOverlayBitmap, rect, opaque: false);
             }
+            if (showCdHud && !ExternalViewActive && !unobstructedView && terrain.SmoothTargetAnchor.HasValue)
+                terrain.HudSymbols.DrawSmoothTargetMarker(d3dPresenter, rect, terrain.SmoothTargetAnchor.Value, displayedShake);
             d3dPresenter.EndFrame(GpuVsyncEnabled);
         }
         catch (Exception)
@@ -6610,24 +6850,46 @@ internal static class WindowsController
 
     private static bool available = true;
 
-    internal static Point ReadFlightControls(out int pedal, out Buttons buttons)
+    private static long retryControllerAt;
+
+    internal static Point ReadFlightControls(out int pedal, out Buttons buttons, bool enhanced = false)
     {
         pedal = 0;
         buttons = 0;
-        if (!available) return Point.Empty;
+        if (!available || (enhanced && Stopwatch.GetTimestamp() < retryControllerAt)) return Point.Empty;
         try
         {
             State state;
             if (GetState(0, out state) == 0)
             {
-                pedal = ScaleAxis(state.RightX);
+                retryControllerAt = 0;
                 buttons = (Buttons)state.Buttons;
-                return new Point(ScaleAxis(state.LeftX), -ScaleAxis(state.LeftY));
+                return MapSticks(state.LeftX, state.LeftY, state.RightX, enhanced, out pedal);
             }
+            // Probing an empty XInput slot can block the simulation on some drivers.
+            if (enhanced) retryControllerAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
         }
         catch (DllNotFoundException) { available = false; }
         catch (EntryPointNotFoundException) { available = false; }
         return Point.Empty;
+    }
+
+    internal static Point MapSticks(short x, short y, short yaw, bool enhanced, out int pedal)
+    {
+        if (!enhanced)
+        {
+            pedal = ScaleAxis(yaw);
+            return new Point(ScaleAxis(x), -ScaleAxis(y));
+        }
+        // XInput thumb thresholds in raw counts. Yaw is one-dimensional.
+        const int cyclicCenter = 7849, yawCenter = 8689;
+        int magnitude = Math.Abs((int)yaw);
+        pedal = Math.Sign(yaw) * Math.Max(0, magnitude - yawCenter) * 512 /
+            ((yaw < 0 ? 32768 : 32767) - yawCenter);
+        double radius = Math.Sqrt((double)x*x + (double)y*y);
+        if (radius <= cyclicCenter) return Point.Empty;
+        double gain = 512 * Math.Min(1, (radius - cyclicCenter) / (32767 - cyclicCenter)) / radius;
+        return new Point((int)Math.Round(x * gain), -(int)Math.Round(y * gain));
     }
 
     internal static int ScaleAxis(short value)

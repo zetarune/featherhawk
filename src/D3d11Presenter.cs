@@ -934,6 +934,8 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
     private readonly GpuTexture sceneTex = new GpuTexture();
     private readonly GpuTexture cockpitTex = new GpuTexture();
+    private readonly GpuTexture markerTex = new GpuTexture();
+    private Bitmap markerSource;
     private readonly GpuTexture overlayTex = new GpuTexture();
     private readonly GpuTexture spriteDistanceTex = new GpuTexture();
     private readonly GpuTexture spriteLayerTex = new GpuTexture();
@@ -1930,7 +1932,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         finally { SafeRelease(ref staging); }
     }
 
-    private void DrawQuad(GpuTexture tex, Rectangle dstRect, IntPtr pixelShader, IntPtr sampler, bool alphaBlend,
+    private void DrawQuad(GpuTexture tex, RectangleF dstRect, IntPtr pixelShader, IntPtr sampler, bool alphaBlend,
         float u0 = 0f, float v0 = 0f, float u1 = 1f, float v1 = 1f, float unclippedDstW = 0f, float unclippedDstH = 0f)
     {
         float invW = 2f / backWidth;
@@ -2022,6 +2024,16 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             DrawQuad(cockpitTex, drawRect, psSharpBilinear, samplerLinear, true, u0, v0, u1, v1, cockpitRect.Width, cockpitRect.Height);
     }
 
+    internal void DrawMarker(Bitmap source, RectangleF rect)
+    {
+        if (markerSource != source)
+        {
+            UploadBitmap(markerTex, source);
+            markerSource = source;
+        }
+        DrawQuad(markerTex, rect, psSharpBilinear, samplerLinear, true);
+    }
+
     internal void DrawOverlay(Bitmap overlayPArgb, Rectangle overlayRect, bool opaque = false)
     {
         if (overlayPArgb == null || overlayRect.Width <= 0 || overlayRect.Height <= 0) return;
@@ -2040,6 +2052,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         disposed = true;
         sceneTex.Dispose();
         cockpitTex.Dispose();
+        markerTex.Dispose();
         overlayTex.Dispose();
         spriteDistanceTex.Dispose();
         spriteLayerTex.Dispose();

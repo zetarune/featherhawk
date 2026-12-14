@@ -181,6 +181,9 @@ public sealed class Camera
     public int eye { get; set; }
     public int? nativeEye { get; set; }
     internal int? RawEye { get; set; }
+    internal bool SmoothMotion;
+    internal MotionPhase Motion;
+    internal float? ViewEye, ViewPitch, BankSlope;
     internal int? PlayerSpritePitch { get; set; }
     public int nativePitch { get; set; }
     public int nativeBank { get; set; }
@@ -348,6 +351,7 @@ internal sealed class Terrain
     private int fogOffset;
     public Rectangle TargetBounds { get; private set; }
     public Point? NativeTargetAnchor { get; private set; }
+    internal PointF? SmoothTargetAnchor { get; private set; }
     internal readonly Dictionary<CdGroundTarget, int> VisibleTargetDepths = new Dictionary<CdGroundTarget, int>();
     public HudSheet HudSymbols { get; private set; }
 
@@ -623,10 +627,10 @@ internal sealed class Terrain
         if (objectShadow == null) objectShadow = new byte[1024 * 1024];
         else Array.Clear(objectShadow, 0, objectShadow.Length);
         int row = Math.Max(0, 137 - (int)(180 * slope));
-        if (fuel != null) CastGroup(fuel, tanks, sun, slope, row);
+        if (fuel != null) CastGroup(fuel, tanks, sun, slope, row, player);
         if (scenery != null)
             foreach (var group in scenery)
-                if (!group.Turret) CastGroup(group, actors, sun, slope, row);
+                if (!group.Turret) CastGroup(group, actors, sun, slope, row, player);
         if (aircraft != null && player != null)
             foreach (var group in aircraft)
                 CastShadow(group, player.xRaw, player.yRaw, player.RawEye.GetValueOrDefault() + 1,
@@ -634,14 +638,18 @@ internal sealed class Terrain
         return objectShadow;
     }
 
-    private void CastGroup(CdWorldSprites group, CdGroundTarget[] actors, PointF sun, float slope, int row)
+    private void CastGroup(CdWorldSprites group, CdGroundTarget[] actors, PointF sun, float slope, int row, Camera player)
     {
         if (actors == null) return;
         for (int i = 0; i < group.Positions.Length; i++)
         {
             var actor = actors[group.TargetIndices == null ? i : group.TargetIndices[i]];
-            if (actor.Active)
-                CastShadow(group, actor.X, actor.Y, actor.Elevation, actor.Heading, sun, slope, row, false);
+            if (!actor.Active) continue;
+            uint x = actor.X, y = actor.Y;
+            float z = actor.Elevation;
+            if (player != null && player.SmoothMotion)
+                actor.History.Sample(player.Motion, ref x, ref y, ref z);
+            CastShadow(group, x, y, (int)Math.Round(z), actor.Heading, sun, slope, row, false);
         }
     }
 
@@ -735,12 +743,15 @@ internal sealed class Terrain
         spriteObjectRanks = objectRanks;
         TargetBounds = Rectangle.Empty;
         NativeTargetAnchor = null;
+        SmoothTargetAnchor = null;
         VisibleTargetDepths.Clear();
 
         PrepareSpriteSilhouette(visible, eye);
 
         bool needDepth = weather != null || placements != null;
-        if (needDepth)
+        if (camera.SmoothMotion && weather != null && placements == null)
+            weather.PrepareParticleDepth(terrainDepth, spriteSilhouette, width, height, visible, camera.nativePitch, rolls);
+        else if (needDepth)
         {
             // Fill terrainDepth from the already-computed 192-column spriteSilhouette so weather & placements occlude behind hills.
             for (int col = 0; col < 192; col++)
@@ -968,6 +979,7 @@ internal sealed class Terrain
         spriteObjectRanks = objectRanks;
         TargetBounds = Rectangle.Empty;
         NativeTargetAnchor = null;
+        SmoothTargetAnchor = null;
         VisibleTargetDepths.Clear();
 
         int visibleWater = 0;
@@ -1400,6 +1412,17 @@ internal sealed class Terrain
             int minX = width, minY = height, maxX = -1, maxY = -1;
             uint xRaw = round != null ? round.X : target != null ? target.X : (uint)point.X << 22;
             uint yRaw = round != null ? round.Y : target != null ? target.Y : (uint)point.Y << 22;
+            bool motion = camera.SmoothMotion && highResSprites && !chaseSpritePitch.HasValue;
+            float visualElevation = round != null ? round.Elevation : target != null ? target.Elevation : 0;
+            if (motion && target != null)
+            {
+                // Gameplay queries must retain the current tick's depth, even on intermediate frames.
+                if (!group.Turret && !drawExplosions && target.CanBeTargeted)
+                    RecordVisibility(camera, rolls, visible, eye, target);
+                target.History.Sample(camera.Motion, ref xRaw, ref yRaw, ref visualElevation);
+            }
+            else if (motion && round != null && round.Frame == 0)
+                round.History.Sample(camera.Motion, ref xRaw, ref yRaw, ref visualElevation);
             int depth, layer, column;
             if (!TryProjectObject(camera, xRaw, yRaw, visible, out depth, out layer, out column)) continue;
             // DOS sprite coordinates use a wider logical range so clipped sprites can cross the viewport edge.
@@ -1411,6 +1434,8 @@ internal sealed class Terrain
             bool fixedFrame = drawExplosions || (round != null &&
                 (!round.IsMissile || round.Frame > 0 || round.Kind == CdProjectileKind.EnemyShell));
             int eyeParity = fixedFrame ? camera.RawEye.GetValueOrDefault() & 1 : 0;
+            if (motion && (target != null || round != null)) elevation = (int)Math.Round(visualElevation);
+            else visualElevation = elevation;
             int heightIndex = (eye + ((elevation + 1 - eyeParity) >> 1)) & 255;
             int projectedRow = data[projection + heightIndex];
             if (projectedRow == 0 || projectedRow == 255) continue;
@@ -1444,7 +1469,7 @@ internal sealed class Terrain
                 IsLockPointVisible(camera, rolls, visible, eye, column, projectedRow, depth))
             {
                 int markerRow = (logicalY + 1 - unchecked((sbyte)rolls[column])) & 255;
-                VisibleTargetDepths[target] = depth;
+                if (!motion) VisibleTargetDepths[target] = depth;
                 if (track) NativeTargetAnchor = new Point(column, markerRow);
             }
             int occlusionLayer = fixedFrame ? layer : SpriteOcclusionLayer(depth, visible);
@@ -1484,9 +1509,41 @@ internal sealed class Terrain
             {
                 float spanW = Math.Max(1f, lastColumn - firstColumn);
                 float spriteLeft = firstColumn;
+                float topRow = logicalY - (spriteHeight - 1 - pivotY);
+                float spanRows = spriteHeight;
+                float bankSlope = (unchecked((sbyte)rolls[191]) - unchecked((sbyte)rolls[0])) / 191f;
+                if (motion)
+                {
+                    // Interpolate the CD projection between adjacent terrain slices.
+                    // Keep the unrounded pivot shared by the sprite and its HUD marker.
+                    int prev = Math.Max(0, layer - 1);
+                    long interval = projectionDistances[layer] - projectionDistances[prev];
+                    float t = interval <= 0 ? 1 : Math.Max(0, Math.Min(1,
+                        ((long)depth * 8 - projectionDistances[prev]) / (float)interval));
+                    float gradient = sliceSlopes[prev] + (sliceSlopes[layer] - sliceSlopes[prev]) * t;
+                    float bias = sliceBiases[prev] + (sliceBiases[layer] - sliceBiases[prev]) * t;
+                    float rise = visualElevation * 0.5f - (camera.ViewEye ?? camera.nativeEye.Value);
+                    float row = 214 - bias - rise * gradient - (camera.ViewPitch ?? camera.nativePitch);
+                    int dx = unchecked((int)(xRaw - camera.xRaw)) >> 1;
+                    int dy = unchecked((int)(yRaw - camera.yRaw)) >> 1;
+                    double side = ((long)dx * camera.cosine + (long)dy * camera.sine) / 4294967296.0;
+                    float center = 95.5f + (float)(100 * side / depth);
+                    bankSlope = camera.BankSlope ?? bankSlope;
+                    float texel = Math.Min(2f, 25f / distanceCells);
+                    float px = mirrored ? sprite.Width - 1 - sprite.PivotX : sprite.PivotX;
+                    float py = oppositeMount ? unchecked((sbyte)(sourcePivotY - 8)) : sourcePivotY;
+                    spriteLeft = (center - (px + 0.5f) * texel) * width / 192f;
+                    spanW = Math.Max(1, sprite.Width * texel * width / 192f);
+                    spanRows = Math.Max(214f / height, sprite.Height * texel);
+                    topRow = row - spanRows + py * texel;
+                    firstColumn = (int)Math.Floor(spriteLeft + 0.5f);
+                    lastColumn = (int)Math.Floor(spriteLeft + spanW + 0.5f);
+                    if (track && !model.Turret && !drawExplosions && NativeTargetAnchor.HasValue)
+                        SmoothTargetAnchor = new PointF(center, row - (center - 96) * bankSlope);
+                }
                 // Recover the sub-column displacement discarded by the original integer projection.
                 // Preserve CD placement, scale, and occlusion decisions in the retro path.
-                if (smoothHighResSprites && !chaseSpritePitch.HasValue && round == null && !drawExplosions)
+                else if (smoothHighResSprites && !chaseSpritePitch.HasValue && round == null && !drawExplosions)
                 {
                     int dx = unchecked((int)(xRaw - camera.xRaw)) >> 1;
                     int dy = unchecked((int)(yRaw - camera.yRaw)) >> 1;
@@ -1497,13 +1554,12 @@ internal sealed class Terrain
                     firstColumn = (int)Math.Floor(spriteLeft + 0.5f);
                     lastColumn = (int)Math.Floor(spriteLeft + spanW + 0.5f);
                 }
-                float bankSlope = (unchecked((sbyte)rolls[191]) - unchecked((sbyte)rolls[0])) / 191f;
                 int xStart = Math.Max(0, firstColumn), xEnd = Math.Min(width, lastColumn);
                 int sw = sprite.Width, sh = sprite.Height, sOff = sprite.Offset;
                 byte[] sPix = model.Pixels;
                 int[] pal = palette;
                 SpriteMip mip = null;
-                float footprint = Math.Min(sw / spanW, sh * 214f / Math.Max(1f, spriteHeight * height));
+                float footprint = Math.Min(sw / spanW, sh * 214f / Math.Max(1f, spanRows * height));
                 if (smoothHighResSprites && footprint >= 1.75f && round == null && !drawExplosions)
                 {
                     mip = FilteredFrame(model, sprite, footprint);
@@ -1515,8 +1571,8 @@ internal sealed class Terrain
                     float logicalXF = (x + 0.5f) * 192f / width;
                     float rollF = chaseSpritePitch.HasValue ? 0f : (logicalXF - 96f) * bankSlope;
                     int roll = chaseSpritePitch.HasValue ? 0 : unchecked((sbyte)rolls[projectedColumn]);
-                    float topF = (logicalY - rollF - (spriteHeight - 1 - pivotY)) * height / 214f;
-                    float bottomF = topF + spriteHeight * height / 214f;
+                    float topF = (motion ? topRow - rollF : logicalY - rollF - (spriteHeight - 1 - pivotY)) * height / 214f;
+                    float bottomF = topF + spanRows * height / 214f;
                     int firstRow = (int)Math.Floor(topF + 0.5f);
                     int lastRow = (int)Math.Floor(bottomF + 0.5f);
                     if (lastRow <= firstRow) continue;
@@ -1747,13 +1803,18 @@ internal sealed class Terrain
         foreach (var target in targets)
         {
             if (!target.TargetSlotLockable || !target.CanBeTargeted) continue;
-            int depth, layer, column;
-            if (!TryProjectObject(camera, target.X, target.Y, visible, out depth, out layer, out column)) continue;
-            int heightIndex = (eye + ((target.Elevation + 1) >> 1)) & 255;
-            int row = data[ProjectionOffset + layer * SliceSize + 8 + heightIndex];
-            if (IsLockPointVisible(camera, rolls, visible, eye, column, row, depth))
-                VisibleTargetDepths[target] = depth;
+            RecordVisibility(camera, rolls, visible, eye, target);
         }
+    }
+
+    private void RecordVisibility(Camera camera, byte[] rolls, int visible, int eye, CdGroundTarget target)
+    {
+        int depth, layer, column;
+        if (!TryProjectObject(camera, target.X, target.Y, visible, out depth, out layer, out column)) return;
+        int heightIndex = (eye + ((target.Elevation + 1) >> 1)) & 255;
+        int row = data[ProjectionOffset + layer * SliceSize + 8 + heightIndex];
+        if (IsLockPointVisible(camera, rolls, visible, eye, column, row, depth))
+            VisibleTargetDepths[target] = depth;
     }
 
     internal void UpdateTurretVisibility(Camera camera, CdGroundTarget[] targets)
@@ -1971,6 +2032,18 @@ internal sealed class HudSheet : IDisposable
         if (bitmap == null) return false;
         graphics.DrawImage(bitmap, new Rectangle(x - 8 * scale, y - 9 * scale, 20 * scale, 19 * scale));
         return true;
+    }
+
+    internal void DrawSmoothTargetMarker(D3d11Presenter presenter, Rectangle view, PointF anchor, int shake)
+    {
+        if (targetMarker == null) return;
+        // The 12x9 VGA frame has three transparent columns after its 9x9 graphic.
+        float sx = view.Width / 320f, sy = view.Height / 240f;
+        int pan = shake - ((shake & 1) != 0 ? 4 : 0);
+        float x = view.Left + anchor.X * view.Width / 192f - (targetMarkerPivot.X + 0.5f) * sx;
+        float y = view.Top + anchor.Y * view.Height / 214f - (targetMarkerPivot.Y + 0.5f) * sy;
+        presenter.DrawMarker(targetMarker, new RectangleF(x - (float)Math.Round(pan * sx),
+            y - (float)Math.Round(shake * sy), targetMarker.Width * sx, targetMarker.Height * sy));
     }
 
     internal bool DrawNativeTargetMarker(Graphics graphics, Point anchor)

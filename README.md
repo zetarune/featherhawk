@@ -2,13 +2,15 @@
   <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
 </p>
 
-# FeatherHawk (v1.3)
+# FeatherHawk (v1.4)
 
 **FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
 > **Note:** The original game data is not bundled. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
 ## What's new
+
+**New in 1.4 — Smoother flight and target tracking.** Enhanced mode now smooths camera and sprite movement between simulation ticks. The lock reticle follows the same motion as the sprite, including through turns and banking. The engine also spends less time drawing weather and cockpit camera views. New controller dead zones reduce stick drift.
 
 **New in 1.3 — Objects, weather, spatial audio and bonus gallery.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects. Spatial audio follows your viewpoint, and the [Bonus Gallery](#bonus-gallery) lets you browse the original artwork on your CD.
 
@@ -103,6 +105,8 @@ Click the tabs and on-screen controls, or use the keyboard.
 
 FeatherHawk supports native analog flight via Windows **XInput** (`xinput1_4.dll`, Player 1 / controller slot `0`) for Xbox 360, Xbox One, Xbox Series X\|S, and XInput-compatible gamepads.
 
+With **Enhanced** selected, the left stick uses a circular dead zone of about 24% and horizontal yaw uses about 27%. Travel beyond each dead zone scales linearly to full input. Diagonal cyclic input is limited to the same maximum magnitude as straight input. **Original** and **Custom** retain the previous per-axis response.
+
 **How to enable:**
 - Toggle **Options & Modern Engine → `Controller Flight: ON`** from the main menu (saved in `featherhawk-config.json`), or
 - Right-click in flight and check **Controller flight controls**.
@@ -126,7 +130,11 @@ FeatherHawk supports native analog flight via Windows **XInput** (`xinput1_4.dll
 
 All settings are saved automatically to `featherhawk-config.json` beside the executable and can be changed either from **Main Menu → Options & Modern Engine** or live mid-flight via the **right-click context menu**.
 
-### Upgrading from v1.1
+### Upgrading to v1.4
+
+**Enhanced** is the default on a fresh install. Motion smoothing runs automatically with Enhanced and GPU Voxel Terrain enabled. The simulation still runs at 15 Hz. At normal game speed, the smoothing adds about 4.2 ms of visual delay during steady motion.
+
+Upgrades keep your saved settings. If the menu shows **Custom**, select **Options & Modern Engine → Overall Quality → Enhanced** to enable the new motion and controller response. **Original** retains the previous sprite movement, reticle alignment and controller response.
 
 Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when updating the portable build. The old Enhanced fog setting maps to Volumetric, and Original stays Original. Saved lighting choices take priority. Older profiles without a lighting setting get Cinematic lighting unless they use the Original quality preset.
 
@@ -140,6 +148,7 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 | **Distance Fog** | `ORIGINAL` (classic haze) | `VOLUMETRIC` (wind-driven valley mist) |
 | **Lighting (GPU)** | `ORIGINAL` (baked lighting) | `CINEMATIC` (sun, object and terrain shadows, moving cloud shade and lit mist) |
 | **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (filtered sprites up to 1080p) |
+| **Motion (GPU)** | Tick-based sprites and original marker alignment | Moving sprites and the lock marker share an interpolated position between the 15 Hz simulation ticks |
 | **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
 | **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
 | **Smooth Bilinear Terrain** | `OFF` (crisp voxels) | `OFF` (crisp voxels) |

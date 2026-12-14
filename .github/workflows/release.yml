@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.3.0)'
+        description: 'Release tag (e.g. v1.4.0)'
         required: true
-        default: 'v1.3.0'
+        default: 'v1.4.0'
 
 permissions:
   contents: write
@@ -55,37 +55,27 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $notes = @'
-          **FeatherHawk v1.3 adds object shadows, moving cloud shade, smoother distant sprites, spatial audio and a bonus gallery.**
+          **FeatherHawk v1.4 brings smoother flight, steadier target tracking and improved gamepad response.**
 
-          ![Oil Tank Holiday at sunset with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-minimal-hud-cinematic-v13.png)
+          ![Siberian Chill over a snowy mountain valley](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v13.png)
 
-          ## Objects and weather
-          - Aircraft, vehicles and scenery cast shadows that follow the terrain. Look for your helicopter’s shadow when flying low.
-          - Cloud shadows drift with the wind and soften sunlight on the terrain, sprites, mist and water.
-          - Rain and snow gradually reduce visibility. The haze clears as the weather passes.
-          - CD Quality Artwork filters distant sprites and smooths horizontal movement while preserving the original artwork.
+          ## Smoother motion
+          - The camera, moving sprites and their shadows now move between the 15 Hz simulation ticks. The lock reticle follows the same position as the sprite through turns and banking.
+          - At normal speed, the motion filter adds about 4.2 ms of visual delay during steady movement.
+          - The renderer reuses unchanged cockpit camera views and calculates terrain depth only where rain and snow need it.
 
-          ![Shadows across the oil depot at sunset](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-depot-shadows-voxel-cinematic-v13.png)
+          ## Controller response
+          The left stick has a circular dead zone of about 24%. Horizontal yaw uses about 27%. Both scale linearly to full input beyond the dead zone.
 
-          ## Spatial Audio
-          Enhanced mode now positions world effects and the external rotor in stereo. Turn the camera to hear the direction change. Ridges muffle distant sounds, and radio calls stay centered.
-
-          ## Bonus Gallery
-          Open **Main Operations Menu → Bonus Gallery** to browse artwork, cockpits, skies, terrain and sprites from your CD. Small sprites keep their proportions, and Terrain shows only mission color maps. Use Page Up and Page Down to switch categories, left and right to change files, and up and down to step through frames.
-
-          ![Bonus Gallery sprite viewer](https://raw.githubusercontent.com/zetarune/featherhawk/__BUILD__/assets/screenshots/bonus-gallery-v13.png)
-
-          ## Try it
-          Choose **Options → Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled. To keep custom settings, select **Cinematic** lighting, **Volumetric** fog and **CD Quality Artwork** individually.
-
-          In *Oil Tank Holiday*, right-click and choose **Modern engine → Sun position (this flight) → Sunset**. Try *Siberian Chill* for snowfall. The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) uses traditional voxel terrain except for the Minimal HUD hero.
+          ## Enable the improvements
+          Fresh installs start in **Enhanced** with **GPU Voxel Terrain** on. Upgrades keep saved settings. If your profile shows **Custom**, choose **Options & Modern Engine → Overall Quality → Enhanced** and enable GPU Voxel Terrain for smooth motion. **Original** keeps the previous movement, reticle and controller behavior.
 
           ## Install or upgrade
           1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.
           2. Run `FeatherHawk.exe` and select your original *Comanche: Maximum Overkill* CD folder if prompted. The game data folders `CMOBASE` and `COMANCHE` are required and are not included.
 
           '@
-          $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME).Replace('__BUILD__', $env:GITHUB_SHA)
+          $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME)
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           [IO.File]::WriteAllText($notesFile, $notes, [Text.UTF8Encoding]::new($false))
           gh release create $env:TAG $env:ZIP_NAME --verify-tag --title "FeatherHawk $env:TAG" --notes-file $notesFile
