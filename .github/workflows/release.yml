@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Release tag (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
 
 permissions:
   contents: write
@@ -59,14 +59,14 @@ jobs:
 
           > **Note:** Original game CD assets (`CMOBASE` and `COMANCHE`) are not included. Supply your own CD files on first launch.
 
-          ## Highlights
-          - **Direct3D 11 GPU Voxel Space Renderer (`Ultra (GPU)`)** up to native 4K (`2160p`) with 3-stop **Draw Distance slider (`Default` / `Far` / `Infinite`)**
-          - **Overall Quality Presets (`ENHANCED` / `ORIGINAL` / `CUSTOM`)** in Options and the in-flight right-click menu
-          - **Enhanced Atmospheric & Volumetric Valley Fog** (`Original` / `Enhanced` switch)
-          - **CD Quality Artwork** switch (`ON` smooth 1080p bilinear CD sprites with crisp nearest chase helicopter; `OFF` crisp retro `640×360` blocky DOS feel)
-          - **16:9 Extended & 4:3 Classic Cockpits** with pixel-accurate HUD scaling, MFD overhead map, and HUD FPS counter
-          - **Modern 48 kHz Stereo Audio** with embedded MeltySynth SoundFont 2 (`GeneralUser-GS.sf2`), Retro OPL3 FM fallback, smooth rotor, and phase-coherent cannon
-          - **XInput Gamepad Flight Controls** & full continuous single-window menu experience
+          ## What's new in v1.1
+          - **Minimal HUD** opens up the forward view while keeping both live displays, gauges and warnings along the bottom. Press `Shift+H` to switch back and forth, or use Options or the right-click menu. Your preference is saved.
+          - **Sharper HUD text** keeps the speed and FPS counters evenly scaled at different resolutions.
+          - **Enhanced fog** now blends distant ridges into the sky without streaking cloud edges down the hills. Valley mist also flows continuously across map boundaries.
+          - **Terrain rendering** fixes stretched ground at the bottom of the screen when pitching or banking.
+
+          ## Try the screenshot settings
+          To match the [Minimal HUD screenshot](https://github.com/zetarune/featherhawk/blob/__TAG__/assets/screenshots/oiltank-minimal-hud.png), select the Enhanced preset, then turn on **Minimal HUD** and **Smooth Bilinear Terrain** and turn off **HUD FPS Counter**. Smoothing blends terrain heights and colors and is off by default.
 
           ## Installation
           1. Extract `__ZIP__` anywhere on Windows.

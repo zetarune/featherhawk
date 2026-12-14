@@ -2,7 +2,7 @@
   <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
 </p>
 
-# FeatherHawk (v1.0)
+# FeatherHawk (v1.1)
 
 **FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
@@ -10,9 +10,9 @@
 
 ## Screenshots
 
-![Minimal HUD during Oil Tank Holiday, with the flight cues over the valley and both live displays along the bottom](assets/screenshots/oiltank-minimal-hud.png)
+![Minimal HUD over the Oil Tank Holiday valley with enhanced fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud.png)
 
-**Minimal HUD** in *Oil Tank Holiday* with Enhanced fog over the river valley. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
+**Minimal HUD** in *Oil Tank Holiday* with **Enhanced fog** and **Smooth Bilinear Terrain** enabled. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
 | | |
 | :---: | :---: |
@@ -22,18 +22,21 @@
 
 ## Quick Start
 
-1. Open the **`release/`** folder and double-click **`FeatherHawk.exe`**.
+1. [Download FeatherHawk for Windows](https://github.com/zetarune/featherhawk/releases/latest), extract the ZIP and run **`FeatherHawk.exe`**. If you cloned the repository, run it from **`release/`**.
 2. On first launch (if not auto-detected), select or drag-and-drop your original CD data folder (containing `CMOBASE` and `COMANCHE`).
    - Optional: tick **Copy CD files into local data folder** if you are mounting a CD/ISO so you never need to mount it again.
-   - Or simply place your `CMOBASE` and `COMANCHE` folders inside `release/data/`.
-3. Your data path and all **Options & Modern Engine** settings are saved automatically in `release/featherhawk-config.json`.
+   - Or simply place your `CMOBASE` and `COMANCHE` folders in a `data/` folder beside the executable.
+3. Your data path and all **Options & Modern Engine** settings are saved automatically in `featherhawk-config.json` beside the executable.
    - Hold **`Shift`** while launching, run `FeatherHawk.exe --setup`, or click **Options & Modern Engine → CD Data Path** to change the data folder anytime.
    - Power users can also set the `FEATHERHAWK_DATA` environment variable or pass a folder path as an argument (`FeatherHawk.exe "D:\path\to\CD"`).
 
 ## Key Features
 
 - **1:1 Original Gameplay & Mission Parity:** Reads all 100 missions across 10 campaigns (`0.MIS`–`9.MIS`), briefings, pilot rosters (`COMANCHE.NAM`), demos (`DEMO0.SCR`–`DEMO3.SCR`), flight physics, weapons, countermeasures, targeting, weather, and debriefs directly from the original CD assets.
-- **Direct3D 11 HLSL GPU Voxel Space Renderer + One-Click Quality Presets:** Hardware compute-shader raycaster (`Ultra (GPU)` up to **1,280 slices** with a **3-stop Draw Distance slider: Default / Far / Infinite**), native 4K (`3840×2160`), pure 1:1 original CD voxel terrain, **Overall Quality** preset toggle (**`ENHANCED`** with all modern visual/audio features on, **`ORIGINAL`** for pure classic DOS visuals & audio at modern high-res presentation with retro `640×360` sprites, or **`CUSTOM`** when mixing individual toggles), **Enhanced Atmospheric & Volumetric Valley Fog** (sky-matched exponential aerial perspective, directional sun scatter, and biome-aware drifting low-lying mist pooling between mountains, toggleable to Original classic fog), **CD Quality Artwork** switch (`ON` = smooth 1080p bilinear CD sprites with crisp nearest chase helicopter; `OFF` = crisp retro-pixelated `640×360` nearest-neighbor DOS-feel sprites), optional smooth bilinear terrain, and true-color water reflections on both `W` and classic maps.
+- **Minimal HUD** keeps the compass, flight cues and both live cockpit displays visible while opening up the forward view. Toggle it with `Shift+H`, in Options or from the in-flight right-click menu.
+- **Bilinear terrain smoothing** blends the height and color of neighboring terrain cells for smoother slopes and ridgelines. Enable **Smooth Bilinear Terrain** in Options with GPU Voxel Terrain active. Both quality presets leave it off by default.
+- **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. Version 1.1 fixes vertical bands from cloud edges and foreground stretching during pitch and bank.
+- **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
 - **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
 - **Modern 48 kHz Stereo Audio Engine:**
   - **Music:** Embedded MIT **MeltySynth** SoundFont 2 synthesizer bundled with `soundfonts/GeneralUser-GS.sf2` (drop any `.sf2` or MT-32 SoundFont into `release/soundfonts/` to customize), with live switching to **Retro OPL3 FM** or **Classic Windows MIDI**.
@@ -92,7 +95,7 @@ All settings are saved automatically to `release/featherhawk-config.json` and ca
 
 Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-click → Modern engine → Overall quality preset**) to switch all enhancements in one click. Both presets preserve **`Ultra (GPU)`** and your chosen **Render Resolution (`2160p`)** so the display always stays crisp and high-resolution. Changing any individual toggle afterward automatically labels the preset **`CUSTOM`**.
 
-| Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (All Modern Features) |
+| Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (Modern Defaults) |
 | --- | --- | --- |
 | **Draw Distance** | `DEFAULT` (classic range) | `INFINITE` (horizon range) |
 | **Distance Fog** | `ORIGINAL` (classic haze) | `ENHANCED` (volumetric + valley mist) |
@@ -177,7 +180,7 @@ featherhawk/
 │   └── screenshots/               README showcase screenshots
 ├── src/                           Complete standalone C# source
 │   └── MeltySynth/                Embedded MIT SoundFont 2 synthesizer (see LICENSE.txt)
-└── release/                       Portable ready-to-run 1.0 release folder
+└── release/                       Portable ready-to-run Windows build
     ├── FeatherHawk.exe            Main executable
     ├── soundfonts/
     │   └── GeneralUser-GS.sf2     Default General MIDI SoundFont
