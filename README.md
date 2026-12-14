@@ -8,19 +8,7 @@
 
 > **Note:** The original game data is not bundled. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
-## What's new
-
-**New in 1.5 — Cockpit inertia and pixel-art lighting.** Bank into a turn and the panel follows with a slight delay, then settles as you level out. Adjust **Cockpit Inertia** from 0% to 100% in **Modern Engine Options**. Sunlight picks out the existing pixels along the canopy rails and buttons. At night the panel darkens while the instruments stay readable. Enhanced enables both effects by default. Original leaves them off.
-
-**New in 1.4 — Smoother flight and target tracking.** Enhanced mode now smooths camera and sprite movement between simulation ticks. The lock reticle follows the same motion as the sprite, including through turns and banking. The engine also spends less time drawing weather and cockpit camera views. New controller dead zones reduce stick drift.
-
-**New in 1.3 — Objects, weather, spatial audio and bonus gallery.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects. Spatial audio follows your viewpoint, and the [Bonus Gallery](#bonus-gallery) lets you browse the original artwork on your CD.
-
-**New in 1.2 — Cinematic lighting and Volumetric fog.** A visible sun lights the ridges and reflects on water. Wind carries mist through valleys, and distant objects fade into the same fog as the terrain. You can change the sun position during flight.
-
-**New in 1.1 — Minimal HUD and Enhanced fog.** Press `Shift+H` to hide the cockpit while keeping both live displays and essential gauges. Speed and FPS text scales more evenly, distant ridges blend into the sky, and the ground no longer stretches when pitching or banking.
-
-Choose **Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled. Try *Oil Tank Holiday* at sunset to see the long shadows, or *Siberian Chill* for snowfall.
+[Quick Start](#quick-start) · [Modern Engine Features](#modern-engine-features) · [Controls](#controls) · [Bonus Gallery](#bonus-gallery)
 
 ## Screenshots
 
@@ -64,23 +52,17 @@ Click the tabs and on-screen controls, or use the keyboard.
    - Hold **`Shift`** while launching, run `FeatherHawk.exe --setup`, or click **Modern Engine Options → CD Data Path** to change the data folder anytime.
    - Power users can also set the `FEATHERHAWK_DATA` environment variable or pass a folder path as an argument (`FeatherHawk.exe "D:\path\to\CD"`).
 
-## Key Features
+## Modern Engine Features
 
-- **1:1 Original Gameplay & Mission Parity:** Reads all 100 missions across 10 campaigns (`0.MIS`–`9.MIS`), briefings, pilot rosters (`COMANCHE.NAM`), demos (`DEMO0.SCR`–`DEMO3.SCR`), flight physics, weapons, countermeasures, targeting, weather, and debriefs directly from the original CD assets.
-- **Minimal HUD** keeps the compass, flight cues and both live cockpit displays visible while opening up the forward view. Toggle it with `Shift+H`, in Options or from the in-flight right-click menu.
-- **Bilinear terrain smoothing** blends the height and color of neighboring terrain cells for smoother slopes and ridgelines. Enable **Smooth Bilinear Terrain** in Options with GPU Voxel Terrain active. Both quality presets leave it off by default.
-- **Volumetric fog** is the default for the Enhanced quality preset. It follows the terrain and mission wind. Low mist gathers in valleys, with cooler shadows behind ridges and brighter haze toward the sun. Select **Distance Fog → Volumetric** in Options or the in-flight **Modern Engine Options** menu with GPU Voxel Terrain and Haze enabled.
-- **Object shadows** follow the sun and terrain in Cinematic lighting. The renderer uses the original sprite silhouettes to approximate the shadows of scenery, vehicles and your helicopter. Higher aircraft cast softer shadows.
-- **Weather** affects sunlight, mist and visibility. The cloud shadows use a moving pattern independent of the painted CD sky. In Cinematic lighting, rain and snow thicken the haze over about three seconds. It clears over about five seconds. The original mission controls precipitation timing.
-- **Solar lighting** uses **Cinematic** by default with Enhanced quality. Enable GPU Voxel Terrain to see it. In flight, right-click and open **Modern Engine Options → Sun position (this flight)** to compare Sunrise, Morning, Midday, Sunset and Night. Choose Mission to restore the automatic setting. The renderer estimates the light direction from the terrain artwork and the elevation from the mission sky and night setting. The sun stays fixed during flight. Changing the sun position preserves the mission's original palette.
-- **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. This is the previous default from v1.1.
-- **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
-- **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
-- **Modern 48 kHz Stereo Audio Engine:**
-  - **Spatial Audio** positions world effects and the external rotor in stereo as you turn. Distant sounds fade, ridges muffle sounds behind them and external flybys have a subtle Doppler shift. Radio calls stay centered.
-  - **Music:** Embedded MIT **MeltySynth** SoundFont 2 synthesizer bundled with `soundfonts/GeneralUser-GS.sf2` (drop any `.sf2` or MT-32 SoundFont into `release/soundfonts/` to customize), with live switching to **Retro OPL3 FM** or **Classic Windows MIDI**.
-  - **Smooth Rotor, Cannon & SFX:** 48 kHz cubic-Hermite resampled rotor (cosine-crossfaded loop + 4-pole Butterworth filter), monophonic phase-coherent 20mm rotary cannon, de-aliased SFX/radio mixer, and a classic raw audio fallback toggle.
-- **Authentic Continuous Menu Shell:** Single-window flow (Splash → Select Pilot → Main Operations Menu → Campaign/Mission Select → Mission Briefing → Embedded 4K Flight → Debrief → Mission Select) with `Alt+Enter` borderless fullscreen.
+Choose **Modern Engine Options → Overall Quality → Enhanced** for the full set of effects. **Original** keeps the classic presentation and controls. See the [preset comparison](#overall-quality-presets) for individual settings.
+
+- **Missions and artwork.** Play all 100 missions across 10 campaigns, with original briefings, pilot rosters, demos and debriefs. Browse the CD artwork in the [Bonus Gallery](#bonus-gallery). Menus and flight share one window. Press `Alt+Enter` for borderless fullscreen.
+- **Cockpit and HUD.** Choose the original 4:3 cockpit or 16:9 extensions. The panel follows a bank and settles as you level out. Adjust inertia from 0% to 100%. Sunlight picks out individual pixels on rails and buttons, while instruments stay bright at night. Press `Shift+H` for Minimal HUD, which keeps both live displays, gauges and crisp speed and FPS readouts.
+- **Motion and controls.** The camera, sprites and lock reticle move together between simulation ticks, even through turns. Controller dead zones reduce stick drift. The renderer reuses unchanged cockpit camera views and limits depth calculations for rain and snow.
+- **Terrain and water.** Direct3D 11 renders voxel terrain at up to 4K with three draw distances, optional bilinear smoothing and water reflections. The ground keeps its proportions during pitch and roll. Sprite filtering reduces shimmer on distant objects.
+- **Sunlight and fog.** Cinematic lighting casts terrain and object shadows from the mission sun, which also reflects on water. Volumetric mist follows the wind through valleys. Distant objects fade with the terrain as ridges blend into the sky. Right-click in flight and choose **Modern Engine Options → Sun position (this flight)** to try sunset over *Oil Tank Holiday*. Choose **Mission** to restore the original setting.
+- **Weather.** Cloud shadows drift across the landscape. Rain and snow gradually thicken the haze, which clears after the weather passes. Try *Siberian Chill* with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled.
+- **Spatial audio and music.** Sounds move with your viewpoint, fade with distance and soften behind ridges. Flybys have a subtle Doppler shift and radio calls stay centered. Choose 48 kHz SoundFont playback, Retro OPL3 FM or Windows MIDI. Add your own `.sf2` files to `soundfonts/` beside the executable.
 
 ## Controls
 
@@ -132,19 +114,13 @@ With **Enhanced** selected, the left stick uses a circular dead zone of about 24
 
 All settings are saved automatically to `featherhawk-config.json` beside the executable and can be changed either from **Main Menu → Modern Engine Options** or live mid-flight via the **right-click context menu**.
 
-### Upgrading to v1.5
-
-**Enhanced** is the default on a fresh install. Motion smoothing runs automatically with Enhanced and GPU Voxel Terrain enabled. The simulation still runs at 15 Hz. At normal game speed, the smoothing adds about 4.2 ms of visual delay during steady motion.
-
-Upgrades keep your saved settings. If the menu shows **Custom**, select **Modern Engine Options → Overall Quality → Enhanced** to enable both cockpit effects along with motion smoothing and enhanced controller response. **Original** retains the previous sprite movement, reticle alignment and controller response.
-
-Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when updating the portable build. The old Enhanced fog setting maps to Volumetric, and Original stays Original. Saved lighting choices take priority. Older profiles without a lighting setting get Cinematic lighting unless they use the Original quality preset.
-
-Both cockpit effects require GPU Voxel Terrain and a full cockpit view (`1`–`4`). They leave Minimal HUD, Compact and external views unchanged. Adjust each effect separately in **Modern Engine Options** from the main menu or by right-clicking in flight. Changing just these two settings preserves your existing motion smoothing and controller response.
+**Upgrading?** Keep `featherhawk-config.json` and `pilot-progress.jsonl` beside the executable. Saved settings take priority. Older Enhanced fog settings map to Volumetric. Profiles without a lighting setting use Cinematic unless Original is selected.
 
 ### Overall Quality Presets
 
-Select **Overall Quality** at the top of *Modern Engine Options* (or **Right-click → Modern Engine Options → Overall quality preset**) to switch all enhancements in one click. Both presets preserve **`Ultra (GPU)`** and your chosen **Render Resolution (`2160p`)** so the display always stays crisp and high-resolution. Changing any individual toggle afterward automatically labels the preset **`CUSTOM`**.
+Fresh installs start with **Enhanced**. Switch presets under **Modern Engine Options → Overall Quality**. With GPU Voxel Terrain enabled, Enhanced smooths movement between 15 Hz simulation ticks, adding about 4.2 ms of visual delay during steady motion at normal speed.
+
+Dynamic Cockpit Lighting and Cockpit Inertia require GPU Voxel Terrain and a full cockpit view (`1`–`4`). Adjusting either preserves your motion smoothing and controller response. Minimal HUD, Compact and external views are unaffected.
 
 | Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (Modern Defaults) |
 | --- | --- | --- |
@@ -162,9 +138,9 @@ Select **Overall Quality** at the top of *Modern Engine Options* (or **Right-cli
 | **Music Synth** | `RETRO OPL3 FM` (Sound Blaster) | `SF2 (MELTYSYNTH)` (SoundFont 2) |
 | **Smooth Audio & Rotor** | `OFF` (raw DOS samples) | `ON` (48 kHz filtered mixer) |
 
-### Modern Engine & Visual/Audio Enhancements
+### Engine Settings
 
-Available in **Modern Engine Options** and **Right-click → Modern Engine Options** (plus top-level *Terrain detail* and *Render resolution limit*):
+Open **Modern Engine Options** from the main menu or by right-clicking in flight. Terrain detail and render resolution are also available directly in the right-click menu.
 
 | Option | Default | What It Does |
 | --- | --- | --- |
