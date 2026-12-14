@@ -4941,6 +4941,11 @@ internal sealed class DirectFlightWindow : Form
                 var exterior = cdCockpits[(int)CdCockpitView.Compact - 1];
                 if (exterior != null) DrawCachedFlightCockpit(args.Graphics, cockpitDrawRect, exterior, activeWings);
             }
+            else if (MinimalHudActive && showCdHud)
+            {
+                Bitmap cues = PrepareMinimalFlightCues();
+                BlitPixelLockedCockpit(args.Graphics, cockpitRect, cues);
+            }
             else if (mountedHud)
             {
                 DrawCompositedCockpitAndHud(args.Graphics, cockpitDrawRect, cdCockpits[(int)cockpitView - 1], activeWings,
@@ -5085,7 +5090,7 @@ internal sealed class DirectFlightWindow : Form
         bool compact = showCdCockpit && cockpitView == CdCockpitView.Compact;
         bool mounted = compact || (missionRecord != null && showCdCockpit && showCockpit);
         if (showInstruments && MinimalHudActive)
-            DrawMinimalHud(graphics, view, cockpitViewRect, camera, symbols);
+            DrawMinimalPanel(graphics, view, camera, symbols);
         else if (showInstruments && mounted)
             DrawMountedCockpitDisplays(graphics, cockpitViewRect, camera, symbols, compact);
         var state = graphics.Save();
@@ -5115,10 +5120,17 @@ internal sealed class DirectFlightWindow : Form
             !unobstructedView && cockpitView == CdCockpitView.Forward; }
     }
 
-    private void DrawMinimalHud(Graphics graphics, Rectangle view, Rectangle cockpitRect, Camera camera, HudSheet symbols)
+    private Bitmap PrepareMinimalFlightCues()
     {
-        // Keep the sight on the same projection as the normal forward view.
-        DrawMountedCockpitDisplays(graphics, cockpitRect, camera, symbols, compact: true, minimal: true);
+        // Rasterize each DOS pixel as exactly 2x2. Scaling into the 960x540 panel overlay
+        // first would turn identical strokes into alternating two- and three-pixel columns.
+        // Present this buffer before DrawMinimalPanel reuses it for the live instruments.
+        return PrepareCockpitAndHudBuffer(null, null, displayedCamera, terrain.HudSymbols,
+            compact: true, scale: 2, minimal: true);
+    }
+
+    private void DrawMinimalPanel(Graphics graphics, Rectangle view, Camera camera, HudSheet symbols)
+    {
         // Sample the live instruments with their original labels, selectors and backgrounds.
         Bitmap panel = PrepareCockpitAndHudBuffer(cdCockpits[0], null, camera, symbols, false, 2, panelOnly: true);
         var state = graphics.Save();
@@ -5736,6 +5748,11 @@ internal sealed class DirectFlightWindow : Form
                 var exterior = cdCockpits[(int)CdCockpitView.Compact - 1];
                 if (exterior != null) d3dPresenter.DrawCockpit(EnsureScaledCockpitCache(exterior, activeWings, 2), cockpitDrawRect, rect);
             }
+            else if (MinimalHudActive && showCdHud)
+            {
+                Bitmap cues = PrepareMinimalFlightCues();
+                d3dPresenter.DrawCockpit(cues, cockpitRect, rect);
+            }
             else if (mountedHud)
             {
                 Bitmap composed = PrepareCockpitAndHudBuffer(cdCockpits[(int)cockpitView - 1], activeWings,
@@ -5849,7 +5866,7 @@ internal sealed class DirectFlightWindow : Form
         }
     }
 
-    private Bitmap PrepareCockpitAndHudBuffer(Bitmap cockpit, Bitmap wings, Camera camera, HudSheet symbols, bool compact, int scale, bool panelOnly = false)
+    private Bitmap PrepareCockpitAndHudBuffer(Bitmap cockpit, Bitmap wings, Camera camera, HudSheet symbols, bool compact, int scale, bool panelOnly = false, bool minimal = false)
     {
         const int wingWidth = 54;
         int logicalW = wings != null ? 428 : 320;
@@ -5871,7 +5888,7 @@ internal sealed class DirectFlightWindow : Form
             else bufferGraphics.Clear(Color.Transparent);
             bufferGraphics.CompositingMode = CompositingMode.SourceOver;
             var centerRect = new Rectangle(wings != null ? wingWidth * scale : 0, 0, 320 * scale, height);
-            DrawMountedCockpitDisplays(bufferGraphics, centerRect, camera, symbols, compact, panelOnly: panelOnly);
+            DrawMountedCockpitDisplays(bufferGraphics, centerRect, camera, symbols, compact, minimal: minimal, panelOnly: panelOnly);
         }
         return cockpitFrameBuffer;
     }

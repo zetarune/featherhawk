@@ -10,6 +10,10 @@
 
 ## Screenshots
 
+![Minimal HUD during Oil Tank Holiday, with the flight cues over the valley and both live displays along the bottom](assets/screenshots/oiltank-minimal-hud.jpeg)
+
+**Minimal HUD** in *Oil Tank Holiday*. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
+
 | | |
 | :---: | :---: |
 | ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit.png)<br>**Siberian Chill** — 16:9 extended cockpit, alpine valley fog, reflective river, snow & live MFD map | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit.png)<br>**Oil Tank Holiday** — High-altitude flight over volumetric gorge mist, infinite horizon & dam |
