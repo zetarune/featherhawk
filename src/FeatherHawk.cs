@@ -1968,16 +1968,17 @@ internal sealed class CdCockpitHud : IDisposable
         symbols.Aim(graphics, camera.reticleFrame, (164 - inset) * scale, originY * scale, scale);
     }
 
-    internal void DrawMountedReadouts(Graphics graphics, Camera camera, HudSheet symbols, Color color, int? fps = null)
+    internal void DrawMountedReadouts(Graphics graphics, Camera camera, HudSheet symbols, Color color, int? fps = null, bool minimal = false)
     {
         const int scale = 2, inset = 4;
-        const int speedX = (66 - inset) * scale, speedY = 136 * scale;
-        const int radarX = (288 - inset) * scale, radarY = 120 * scale;
-        const int trendX = (296 - inset) * scale, trendY = 88 * scale;
+        int speedX = (minimal ? 31 : 66 - inset) * scale, speedY = (minimal ? 11 : 136) * scale;
+        int radarX = ((minimal ? 242 : 288) - inset) * scale;
+        const int radarY = 120 * scale, trendY = 88 * scale;
+        int trendX = radarX + 8 * scale;
         symbols.Plot(graphics, 21, speedX, speedY, scale);
         DrawMountedNumber(graphics, symbols, camera.speed, speedX, speedY);
         if (fps.HasValue)
-            symbols.DrawFps(graphics, fps.Value, (82 - inset) * scale, speedY, scale, bottomAligned: true);
+            symbols.DrawFps(graphics, fps.Value, minimal ? 282 * scale : (82 - inset) * scale, speedY, scale, bottomAligned: true);
 
         int altitudeRows = Math.Max(1, Math.Min(65, camera.altitudeFill));
         symbols.Plot(graphics, 4, radarX, radarY, scale);
@@ -1994,7 +1995,7 @@ internal sealed class CdCockpitHud : IDisposable
             int length = (Math.Min(32, ~trend) + 1) * scale;
             graphics.FillRectangle(ink, trendX, trendY, 2 * scale, length);
         }
-        DrawMountedNumber(graphics, symbols, camera.altitude, (272 - inset) * scale, (123 - altitudeRows) * scale);
+        DrawMountedNumber(graphics, symbols, camera.altitude, radarX - 16 * scale, (123 - altitudeRows) * scale);
     }
 
     private static void DrawMountedNumber(Graphics graphics, HudSheet symbols, int value, int x, int y)

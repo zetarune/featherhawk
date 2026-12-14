@@ -3048,6 +3048,7 @@ internal sealed class ModernEngineSettings
     internal bool WidescreenCockpit = true;
     internal bool VSync = true;
     internal bool HudFpsCounter = true;
+    internal bool MinimalHud;
     internal bool ModernWater = true;
     internal bool TrueColorWater = true;
     internal bool Clouds = true;
@@ -3225,7 +3226,7 @@ internal sealed class DirectFlightWindow : Form
     private bool AlternateKeyboard { get { return alternateKeyboardOption != null && alternateKeyboardOption.Checked; } }
     private WindowsController.Buttons previousControllerButtons;
     private int renderHeightLimit = 1080;
-    private readonly ToolStripMenuItem horizonOption, instrumentsOption, compassOption;
+    private readonly ToolStripMenuItem horizonOption, instrumentsOption, compassOption, minimalHudOption;
     private readonly ToolStripMenuItem altitudeStabilizerOption, mixRotorOption, stealthOption;
     private readonly ToolStripMenuItem cloudsOption, hazeOption, reflectionsOption;
     private ToolStripMenuItem modernWaterOption, trueColorWaterOption, gpuPresentOption, gpuTerrainOption, smoothTerrainOption, cdQualityArtworkOption, enhancedFogOption, widescreenCockpitOption, smoothAudioOption, vsyncOption, fpsCounterOption;
@@ -3352,6 +3353,9 @@ internal sealed class DirectFlightWindow : Form
         if (missionRecord != null)
         {
             hudMenu = new ContextMenuStrip();
+            minimalHudOption = AddHudOption("Minimal HUD", false);
+            minimalHudOption.ShortcutKeyDisplayString = "Shift+H";
+            minimalHudOption.CheckedChanged += (sender, args) => { refreshScene = true; };
             horizonOption = AddHudOption("Horizon cue", options.Horizon);
             instrumentsOption = AddHudOption("Flight instruments", options.Instruments);
             compassOption = AddHudOption("Compass", options.Compass);
@@ -3443,6 +3447,7 @@ internal sealed class DirectFlightWindow : Form
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = sharedSettings.WidescreenCockpit;
         if (vsyncOption != null) vsyncOption.Checked = sharedSettings.VSync;
         if (fpsCounterOption != null) fpsCounterOption.Checked = sharedSettings.HudFpsCounter;
+        minimalHudOption.Checked = sharedSettings.MinimalHud;
         if (modernWaterOption != null) modernWaterOption.Checked = sharedSettings.ModernWater;
         if (trueColorWaterOption != null) trueColorWaterOption.Checked = sharedSettings.TrueColorWater;
         if (cloudsOption != null) cloudsOption.Checked = sharedSettings.Clouds;
@@ -3495,6 +3500,7 @@ internal sealed class DirectFlightWindow : Form
         if (widescreenCockpitOption != null) sharedSettings.WidescreenCockpit = widescreenCockpitOption.Checked;
         if (vsyncOption != null) sharedSettings.VSync = vsyncOption.Checked;
         if (fpsCounterOption != null) sharedSettings.HudFpsCounter = fpsCounterOption.Checked;
+        sharedSettings.MinimalHud = minimalHudOption.Checked;
         if (modernWaterOption != null) sharedSettings.ModernWater = modernWaterOption.Checked;
         if (trueColorWaterOption != null) sharedSettings.TrueColorWater = trueColorWaterOption.Checked;
         if (cloudsOption != null) sharedSettings.Clouds = cloudsOption.Checked;
@@ -4450,6 +4456,12 @@ internal sealed class DirectFlightWindow : Form
                 MessageBox.Show(this, error.Message, "Could not load the CD audio", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+        if (args.KeyData == (Keys.Shift | Keys.H) && minimalHudOption != null)
+        {
+            if (pressed) minimalHudOption.Checked = !minimalHudOption.Checked;
+            args.Handled = args.SuppressKeyPress = true;
+            return;
+        }
         if (pressed && args.KeyCode == Keys.H && missionRecord != null)
         {
             try
@@ -4918,10 +4930,10 @@ internal sealed class DirectFlightWindow : Form
             }
             Rectangle cockpitRect = CockpitRectangle(rect);
             CdCockpitView activeView = ExternalViewActive ? CdCockpitView.Compact : cockpitView;
-            Bitmap activeWings = ActiveWidescreenCockpitWings(activeView);
+            Bitmap activeWings = MinimalHudActive ? null : ActiveWidescreenCockpitWings(activeView);
             Rectangle cockpitDrawRect = activeWings != null ? ExtendedCockpitRectangle(rect) : cockpitRect;
             bool compact = showCdCockpit && cockpitView == CdCockpitView.Compact;
-            bool mountedHud = showCdHud && !ExternalViewActive && !unobstructedView && TargetLockView &&
+            bool mountedHud = !MinimalHudActive && showCdHud && !ExternalViewActive && !unobstructedView && TargetLockView &&
                 (compact || (missionRecord != null && showCdCockpit && showCockpit));
             args.Graphics.SetClip(rect, CombineMode.Intersect);
             if (ExternalViewActive)
@@ -4934,7 +4946,7 @@ internal sealed class DirectFlightWindow : Form
                 DrawCompositedCockpitAndHud(args.Graphics, cockpitDrawRect, cdCockpits[(int)cockpitView - 1], activeWings,
                     displayedCamera, terrain.HudSymbols, compact);
             }
-            else if (showCockpit && showCdCockpit)
+            else if (!MinimalHudActive && showCockpit && showCdCockpit)
             {
                 DrawCachedFlightCockpit(args.Graphics, cockpitDrawRect, cdCockpits[(int)cockpitView - 1], activeWings);
             }
@@ -5072,7 +5084,9 @@ internal sealed class DirectFlightWindow : Form
     {
         bool compact = showCdCockpit && cockpitView == CdCockpitView.Compact;
         bool mounted = compact || (missionRecord != null && showCdCockpit && showCockpit);
-        if (showInstruments && mounted)
+        if (showInstruments && MinimalHudActive)
+            DrawMinimalHud(graphics, view, cockpitViewRect, camera, symbols);
+        else if (showInstruments && mounted)
             DrawMountedCockpitDisplays(graphics, cockpitViewRect, camera, symbols, compact);
         var state = graphics.Save();
         try
@@ -5095,7 +5109,48 @@ internal sealed class DirectFlightWindow : Form
         finally { graphics.Restore(state); }
     }
 
-    private void DrawMountedCockpitDisplays(Graphics graphics, Rectangle cockpitViewRect, Camera camera, HudSheet symbols, bool compact)
+    private bool MinimalHudActive
+    {
+        get { return minimalHudOption != null && minimalHudOption.Checked && !ExternalViewActive &&
+            !unobstructedView && cockpitView == CdCockpitView.Forward; }
+    }
+
+    private void DrawMinimalHud(Graphics graphics, Rectangle view, Rectangle cockpitRect, Camera camera, HudSheet symbols)
+    {
+        // Keep the sight on the same projection as the normal forward view.
+        DrawMountedCockpitDisplays(graphics, cockpitRect, camera, symbols, compact: true, minimal: true);
+        // Sample the live instruments with their original labels, selectors and backgrounds.
+        Bitmap panel = PrepareCockpitAndHudBuffer(cdCockpits[0], null, camera, symbols, false, 2, panelOnly: true);
+        var state = graphics.Save();
+        try
+        {
+            graphics.TranslateTransform(view.Left, view.Top);
+            graphics.ScaleTransform(view.Width / 960f, view.Height / 540f);
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+
+            // Source coordinates are in the CD's 320x240 space. Destinations use the 960x540 overlay.
+            DrawInstrument(graphics, panel, 67, 161, 82, 71, 8, 390);     // left display
+            DrawInstrument(graphics, panel, 171, 161, 82, 71, 788, 390);  // right display
+            DrawInstrument(graphics, panel, 41, 166, 16, 32, 660, 468);   // lift and engine
+            DrawInstrument(graphics, panel, 265, 166, 45, 32, 692, 468);  // fuel and countermeasures
+            DrawInstrument(graphics, panel, 266, 199, 50, 39, 430, 454);  // warning radar
+            DrawInstrument(graphics, panel, 128, 146, 19, 9, 386, 514);   // IR
+            DrawInstrument(graphics, panel, 172, 146, 19, 9, 536, 514);   // R
+            if (camera.weapon.HasValue)
+                DrawInstrument(graphics, panel, 8, 205, 43, 30, 178, 472); // ammo and weapon
+        }
+        finally { graphics.Restore(state); }
+    }
+
+    private static void DrawInstrument(Graphics graphics, Bitmap panel, int x, int y, int w, int h, int left, int top)
+    {
+        graphics.DrawImage(panel, new Rectangle(left, top, w * 2, h * 2),
+            new Rectangle(x * 2, y * 2, w * 2, h * 2), GraphicsUnit.Pixel);
+    }
+
+    private void DrawMountedCockpitDisplays(Graphics graphics, Rectangle cockpitViewRect, Camera camera, HudSheet symbols,
+        bool compact, bool minimal = false, bool panelOnly = false)
     {
         const int left = (72 - 4) * 2, right = (176 - 4) * 2, panelTop = 174 * 2;
         var state = graphics.Save();
@@ -5106,13 +5161,16 @@ internal sealed class DirectFlightWindow : Form
             graphics.ScaleTransform(cockpitViewRect.Width / 640f, cockpitViewRect.Height / 480f);
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            if (compassOption.Checked) symbols.DrawMountedCompass(graphics, camera.headingRaw);
             Color hudColor = terrain.HudColor(camera);
-            cdHud.DrawMountedFlightSymbology(graphics, camera, symbols, hudColor,
-                horizonOption.Checked, instrumentsOption.Checked);
-            if (instrumentsOption.Checked)
-                cdHud.DrawMountedReadouts(graphics, camera, symbols, hudColor,
-                    fpsCounterOption != null && fpsCounterOption.Checked ? (int?)Math.Round(measuredFps) : null);
+            if (!panelOnly)
+            {
+                if (compassOption.Checked) symbols.DrawMountedCompass(graphics, camera.headingRaw);
+                cdHud.DrawMountedFlightSymbology(graphics, camera, symbols, hudColor,
+                    horizonOption.Checked, instrumentsOption.Checked);
+                if (instrumentsOption.Checked)
+                    cdHud.DrawMountedReadouts(graphics, camera, symbols, hudColor,
+                        fpsCounterOption != null && fpsCounterOption.Checked ? (int?)Math.Round(measuredFps) : null, minimal);
+            }
             if (compact) return;
             DrawCdDisplay(graphics, camera, symbols, leftDisplayMode, displayedLeftDisplayFailed, left, panelTop);
             DrawCdDisplay(graphics, camera, symbols, rightDisplayMode, displayedRightDisplayFailed, right, panelTop);
@@ -5668,10 +5726,10 @@ internal sealed class DirectFlightWindow : Form
 
             Rectangle cockpitRect = CockpitRectangle(rect);
             CdCockpitView activeView = ExternalViewActive ? CdCockpitView.Compact : cockpitView;
-            Bitmap activeWings = ActiveWidescreenCockpitWings(activeView);
+            Bitmap activeWings = MinimalHudActive ? null : ActiveWidescreenCockpitWings(activeView);
             Rectangle cockpitDrawRect = activeWings != null ? ExtendedCockpitRectangle(rect) : cockpitRect;
             bool compact = showCdCockpit && cockpitView == CdCockpitView.Compact;
-            bool mountedHud = showCdHud && !ExternalViewActive && !unobstructedView && TargetLockView &&
+            bool mountedHud = !MinimalHudActive && showCdHud && !ExternalViewActive && !unobstructedView && TargetLockView &&
                 (compact || (missionRecord != null && showCdCockpit && showCockpit));
             if (ExternalViewActive)
             {
@@ -5684,7 +5742,7 @@ internal sealed class DirectFlightWindow : Form
                     displayedCamera, terrain.HudSymbols, compact, 2);
                 d3dPresenter.DrawCockpit(composed, cockpitDrawRect, rect);
             }
-            else if (showCockpit && showCdCockpit)
+            else if (!MinimalHudActive && showCockpit && showCdCockpit)
             {
                 var cp = cdCockpits[(int)cockpitView - 1];
                 if (cp != null) d3dPresenter.DrawCockpit(EnsureScaledCockpitCache(cp, activeWings, 2), cockpitDrawRect, rect);
@@ -5791,7 +5849,7 @@ internal sealed class DirectFlightWindow : Form
         }
     }
 
-    private Bitmap PrepareCockpitAndHudBuffer(Bitmap cockpit, Bitmap wings, Camera camera, HudSheet symbols, bool compact, int scale)
+    private Bitmap PrepareCockpitAndHudBuffer(Bitmap cockpit, Bitmap wings, Camera camera, HudSheet symbols, bool compact, int scale, bool panelOnly = false)
     {
         const int wingWidth = 54;
         int logicalW = wings != null ? 428 : 320;
@@ -5813,7 +5871,7 @@ internal sealed class DirectFlightWindow : Form
             else bufferGraphics.Clear(Color.Transparent);
             bufferGraphics.CompositingMode = CompositingMode.SourceOver;
             var centerRect = new Rectangle(wings != null ? wingWidth * scale : 0, 0, 320 * scale, height);
-            DrawMountedCockpitDisplays(bufferGraphics, centerRect, camera, symbols, compact);
+            DrawMountedCockpitDisplays(bufferGraphics, centerRect, camera, symbols, compact, panelOnly: panelOnly);
         }
         return cockpitFrameBuffer;
     }

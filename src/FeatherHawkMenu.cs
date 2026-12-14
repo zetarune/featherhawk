@@ -718,6 +718,7 @@ internal sealed class ComancheMenuWindow : Form
             new[] { "Smooth Bilinear Terrain", settings.SmoothTerrain ? "ON" : "OFF" },
             new[] { "CD Quality Artwork", settings.CdQualityArtwork ? "ON" : "OFF" },
             new[] { "Widescreen Cockpit", settings.WidescreenCockpit ? "16:9 EXTENDED" : "4:3 CLASSIC" },
+            new[] { "Minimal HUD", settings.MinimalHud ? "ON" : "OFF" },
             new[] { "VSync", settings.VSync ? "ON" : "OFF" },
             new[] { "Water Reflections", settings.WaterReflections ? "ON" : "OFF" },
             new[] { "Classic-Map Water", settings.ModernWater ? "ON" : "OFF" },
@@ -736,7 +737,7 @@ internal sealed class ComancheMenuWindow : Form
     private CdImage ComposeOptions(CdImage bg)
     {
         var img = NewOverlay(bg);
-        const int px = 18, py = 3, pw = 284, ph = 234;
+        const int px = 18, py = 1, pw = 284, ph = 238;
         AddGlassPanel(px, py, pw, ph);
         if (font == null) return img;
         var inks = CdDebriefText.BuildMenuInks(img);
@@ -744,7 +745,7 @@ internal sealed class ComancheMenuWindow : Form
 
         var rows = BuildOptionRows();
         drawDistanceSliderRect = Rectangle.Empty;
-        int rowTop = py + 17;
+        int rowTop = py + 15;
         const int rowStep = 10;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -1181,27 +1182,28 @@ internal sealed class ComancheMenuWindow : Form
             case 6: settings.SmoothTerrain = !settings.SmoothTerrain; break;
             case 7: settings.CdQualityArtwork = !settings.CdQualityArtwork; break;
             case 8: settings.WidescreenCockpit = !settings.WidescreenCockpit; break;
-            case 9: settings.VSync = !settings.VSync; break;
-            case 10: settings.WaterReflections = !settings.WaterReflections; break;
-            case 11: settings.ModernWater = !settings.ModernWater; break;
-            case 12: settings.HudFpsCounter = !settings.HudFpsCounter; break;
-            case 13:
+            case 9: settings.MinimalHud = !settings.MinimalHud; break;
+            case 10: settings.VSync = !settings.VSync; break;
+            case 11: settings.WaterReflections = !settings.WaterReflections; break;
+            case 12: settings.ModernWater = !settings.ModernWater; break;
+            case 13: settings.HudFpsCounter = !settings.HudFpsCounter; break;
+            case 14:
                 if (settings.Sound && settings.Music) { settings.Music = false; }
                 else if (settings.Sound) { settings.Sound = false; settings.Music = false; }
                 else { settings.Sound = true; settings.Music = true; }
                 UpdateMenuMusic();
                 break;
-            case 14:
+            case 15:
                 int modeCount = 3;
                 settings.MusicSynth = (MusicSynthMode)(((int)settings.MusicSynth + dir + modeCount) % modeCount);
                 UpdateMenuMusic();
                 break;
-            case 15: settings.SmoothAudio = !settings.SmoothAudio; break;
-            case 16: settings.Controller = !settings.Controller; break;
-            case 17: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
-            case 18: ToggleFullscreen(); break;
-            case 19: ChangeCdPathFromOptions(); return;
-            case 20: GoToScreen(MenuScreen.MainMenu); return;
+            case 16: settings.SmoothAudio = !settings.SmoothAudio; break;
+            case 17: settings.Controller = !settings.Controller; break;
+            case 18: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
+            case 19: ToggleFullscreen(); break;
+            case 20: ChangeCdPathFromOptions(); return;
+            case 21: GoToScreen(MenuScreen.MainMenu); return;
         }
         SaveConfig();
         MarkDirty();

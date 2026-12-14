@@ -51,6 +51,8 @@
 | Target Lock / Cycle | `Tab` / `Enter` |
 | Chaff / Flare | `;` / `'` |
 | Views | `1`–`4` Cockpit, `5` Compact, `6` Chase, `7`/`8` Fixed Camera, `Shift+6` Unobstructed |
+| Toggle Minimal HUD (forward view) | `Shift+H` |
+| Show or hide HUD | `H` |
 | MFDs & Map Zoom | `F1`–`F3` / `F9`–`F12`, `,` / `.` zoom |
 | Sound Toggle / Diagnostics / Restart | `F7` Sound, `F8` Telemetry, `F5` Restart, `Esc` End/Back |
 | In-Flight Settings | Right-click anywhere in flight |
@@ -112,6 +114,7 @@ Available in **Options & Modern Engine** and **Right-click → Modern engine** (
 | **Smooth Bilinear Terrain** | `OFF` | Applies bilinear height & color filtering across terrain cells to soften blocky voxel steps (kept OFF by default to preserve the crisp classic voxel look). |
 | **CD Quality Artwork** | `ON` | `ON`: rasterizes original un-decimated CD sprites at `1920×1080` with 2×2 bilinear smoothing (the close-up chase helicopter `LH67`/`SPIN` always stays crisp nearest-neighbor to avoid blurred edges). `OFF`: renders un-decimated CD sprites with crisp nearest-neighbor cutouts onto a `640×360` retro layer (exact integer multiple of 720p/1080p/1440p/2160p) for a blocky DOS feel that harmonizes with the voxels without the original `192×214` crushing. |
 | **Widescreen Cockpit** | `16:9 EXTENDED` | `16:9 EXTENDED` composites seamless pixel-matched side wings (`release/widescreen/consol1_wings.png`–`consol5_wings.png`) around your untouched 4:3 CD cockpit art across all views. `4:3 CLASSIC` shows only the original unstretched 4:3 CD cockpit. |
+| **Minimal HUD** | `OFF` | Hides the forward cockpit, places speed and FPS on either side of the compass and keeps flight cues near the sight. Both live displays, ammo, gauges, countermeasures and warnings sit along the bottom. Toggle in flight with `Shift+H` or right-click and select **Minimal HUD**. |
 | **VSync** | `ON` | Synchronizes Direct3D 11 frame presentation to monitor refresh rate to eliminate screen tearing. Turn OFF for uncapped framerate benchmarking. |
 | **HUD FPS Counter** | `ON` | Displays a live framerate readout in the cockpit HUD using the original phosphor-green bitmap font alongside the speedometer. |
 | **Music Synth** | `SF2 (MELTYSYNTH)` | Chooses MIDI music playback engine: `SF2 (MELTYSYNTH)` (embedded 48 kHz SoundFont 2 synth using `release/soundfonts/*.sf2`), `RETRO OPL3 FM` (authentic AdLib/Sound Blaster FM emulation), or `WINDOWS MIDI` (classic OS MIDI mapper). |

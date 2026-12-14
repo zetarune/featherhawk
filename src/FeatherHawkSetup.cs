@@ -20,6 +20,7 @@ public sealed class ComancheConfig
     public bool? WidescreenCockpit { get; set; }
     public bool? VSync { get; set; }
     public bool? HudFpsCounter { get; set; }
+    public bool? MinimalHud { get; set; }
     public bool? ModernWater { get; set; }
     public bool? TrueColorWater { get; set; }
     public bool? Clouds { get; set; }
@@ -119,6 +120,7 @@ public sealed class ComancheConfig
         if (WidescreenCockpit.HasValue) settings.WidescreenCockpit = WidescreenCockpit.Value;
         if (VSync.HasValue) settings.VSync = VSync.Value;
         if (HudFpsCounter.HasValue) settings.HudFpsCounter = HudFpsCounter.Value;
+        if (MinimalHud.HasValue) settings.MinimalHud = MinimalHud.Value;
         if (ModernWater.HasValue) settings.ModernWater = ModernWater.Value;
         if (TrueColorWater.HasValue) settings.TrueColorWater = TrueColorWater.Value;
         if (Clouds.HasValue) settings.Clouds = Clouds.Value;
@@ -156,6 +158,7 @@ public sealed class ComancheConfig
         WidescreenCockpit = settings.WidescreenCockpit;
         VSync = settings.VSync;
         HudFpsCounter = settings.HudFpsCounter;
+        MinimalHud = settings.MinimalHud;
         ModernWater = settings.ModernWater;
         TrueColorWater = settings.TrueColorWater;
         Clouds = settings.Clouds;
