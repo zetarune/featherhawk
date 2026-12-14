@@ -15,6 +15,7 @@ $sourceFiles = @(
     (Join-Path $srcDir 'FeatherHawk.cs'),
     (Join-Path $srcDir 'NativeFlight.cs'),
     (Join-Path $srcDir 'D3d11Presenter.cs'),
+    (Join-Path $srcDir 'CockpitEffects.cs'),
     (Join-Path $srcDir 'ModernAudioEngine.cs'),
     (Join-Path $srcDir 'CdImage.cs'),
     (Join-Path $srcDir 'CdMission.cs'),

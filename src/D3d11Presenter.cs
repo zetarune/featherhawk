@@ -4,7 +4,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 
-internal sealed class D3d11Presenter : IDisposable
+internal sealed partial class D3d11Presenter : IDisposable
 {
     private const uint DXGI_FORMAT_R32G32B32A32_FLOAT = 2;
     private const uint DXGI_FORMAT_R8G8B8A8_UNORM = 28;
@@ -48,6 +48,7 @@ cbuffer QuadParams : register(b0)
     float4 rectNdc;   // left, top, right, bottom in NDC
     float4 uvRect;    // u0, v0, u1, v1
     float4 texInfo;   // srcW, srcH, dstW, dstH
+    float4 cockpitPose; // xy translation, roll, flags (1 lighting, 2 instruments)
 };
 
 struct VSOut
@@ -833,6 +834,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         public float Left, Top, Right, Bottom;
         public float U0, V0, U1, V1;
         public float SrcW, SrcH, DstW, DstH;
+        public float OffsetX, OffsetY, Rotation, CockpitFlags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1247,6 +1249,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
         if (supportsCs5)
         {
+            CreateCockpitShader(createPs);
             try
             {
                 IntPtr b1 = CompileShader(CsTerrainSource, "ComancheTerrain.hlsl", "CSTerrain", "cs_5_0");
@@ -1704,7 +1707,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         bool enhancedFog = false, float camDirX = 0f, float camDirY = -1f, bool smoothSprites = true,
         bool volumetric = false, PointF mistOffset = default(PointF), uint cameraX = 0, uint cameraY = 0,
         LightingMode lighting = LightingMode.Original, SunPosition sun = SunPosition.Midday,
-        byte[] objectShadows = null, float storm = 0f, bool snow = false, bool nightPalette = false)
+        byte[] objectShadows = null, float storm = 0f, bool snow = false, bool nightPalette = false, bool cockpitLighting = false)
     {
         if (!HasUploadedTerrain || renderW <= 0 || renderH <= 0) return;
 
@@ -1801,7 +1804,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         // Pass 1: CSTerrain
         IntPtr cbPtr = terrainCb;
         ctxCsSetCb(context, 0, 1, ref cbPtr);
-        if (lit && !night && cachedSun != sun)
+        if ((lit || cockpitLighting) && !night && cachedSun != sun)
         {
             EnsureUavTexture(sunMapTex, 1024, 1024, DXGI_FORMAT_R8G8B8A8_UNORM);
             ctxCsSetSrvs(context, 0, 1, new[] { heightTex.Srv });
@@ -1933,7 +1936,8 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
     }
 
     private void DrawQuad(GpuTexture tex, RectangleF dstRect, IntPtr pixelShader, IntPtr sampler, bool alphaBlend,
-        float u0 = 0f, float v0 = 0f, float u1 = 1f, float v1 = 1f, float unclippedDstW = 0f, float unclippedDstH = 0f)
+        float u0 = 0f, float v0 = 0f, float u1 = 1f, float v1 = 1f, float unclippedDstW = 0f, float unclippedDstH = 0f,
+        CockpitOffset shift = default(CockpitOffset), int cockpitFlags = 0)
     {
         float invW = 2f / backWidth;
         float invH = 2f / backHeight;
@@ -1950,7 +1954,8 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             SrcW = tex.Width,
             SrcH = tex.Height,
             DstW = unclippedDstW > 0f ? unclippedDstW : dstRect.Width,
-            DstH = unclippedDstH > 0f ? unclippedDstH : dstRect.Height
+            DstH = unclippedDstH > 0f ? unclippedDstH : dstRect.Height,
+            OffsetX = shift.X, OffsetY = shift.Y, Rotation = shift.Angle, CockpitFlags = cockpitFlags
         };
         D3D11_MAPPED_SUBRESOURCE mapped;
         CheckHr(ctxMap(context, quadCb, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(QuadCB)");
@@ -2051,6 +2056,8 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         if (disposed) return;
         disposed = true;
         sceneTex.Dispose();
+        structureTex.Dispose();
+        SafeRelease(ref psCockpit);
         cockpitTex.Dispose();
         markerTex.Dispose();
         overlayTex.Dispose();

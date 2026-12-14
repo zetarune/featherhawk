@@ -2189,6 +2189,12 @@ internal sealed class DirectFlight
     }
 
     internal void ClearCountermeasureRequests() { chaffRequested = flareRequested = false; }
+    internal void DriveCockpit(CockpitSpring spring)
+    {
+        spring.Tick(forward, lateral, eye - previousEye, roll - previousRoll, pitch - previousPitch,
+            YawDegreesPerSecond, RecentImpact || ObjectImpact || ScreenShake != 0);
+    }
+
     internal double YawDegreesPerSecond { get { return yaw * (360.0 * TicksPerSecond / 4294967296.0); } }
     internal bool RecentImpact { get { return flightTicks < impactUntil; } }
     internal bool ObjectImpact { get; private set; }
@@ -3216,6 +3222,8 @@ internal sealed class ModernEngineSettings
     internal LightingMode Lighting = DefaultLighting;
     internal DrawDistanceMode DrawDistance = DrawDistanceMode.Infinite;
     internal bool WidescreenCockpit = true;
+    internal bool CockpitLighting = true;
+    internal int CockpitInertiaPercent = 100;
     internal bool VSync = true;
     internal bool HudFpsCounter = true;
     internal bool MinimalHud;
@@ -3237,13 +3245,13 @@ internal sealed class ModernEngineSettings
     internal bool UnlockAllMissions = false;
     internal int FlightSpeedPercent = 100;
 
-    internal QualityPreset DetectQualityPreset()
+    internal QualityPreset DetectQualityPreset(bool includeCockpitEffects = true)
     {
         if (DrawDistance == DrawDistanceMode.Default &&
             Lighting == LightingMode.Original && DistanceFog == DistanceFogMode.Original &&
             !SmoothTerrain &&
             !CdQualityArtwork &&
-            !WidescreenCockpit &&
+            !WidescreenCockpit && (!includeCockpitEffects || (!CockpitLighting && CockpitInertiaPercent == 0)) &&
             !ModernWater &&
             !TrueColorWater &&
             MusicSynth == MusicSynthMode.Opl3Fm &&
@@ -3254,7 +3262,7 @@ internal sealed class ModernEngineSettings
             Lighting == DefaultLighting && DistanceFog == DefaultFog &&
             !SmoothTerrain &&
             CdQualityArtwork &&
-            WidescreenCockpit &&
+            WidescreenCockpit && (!includeCockpitEffects || (CockpitLighting && CockpitInertiaPercent == 100)) &&
             WaterReflections &&
             ModernWater &&
             TrueColorWater &&
@@ -3267,6 +3275,8 @@ internal sealed class ModernEngineSettings
 
     internal void ApplyQualityPreset(bool enhanced)
     {
+        CockpitLighting = enhanced;
+        CockpitInertiaPercent = enhanced ? 100 : 0;
         if (enhanced)
         {
             DrawDistance = DrawDistanceMode.Infinite;
@@ -3355,6 +3365,11 @@ internal sealed class DirectFlightWindow : Form
     private bool GpuPresentActive { get { return d3dPresenter != null && d3dPresenter.IsValid && (gpuPresentOption == null || gpuPresentOption.Checked); } }
     private bool GpuTerrainActive { get { return GpuPresentActive && d3dPresenter.HasUploadedTerrain && (gpuTerrainOption == null || gpuTerrainOption.Checked); } }
     private bool SmoothTerrainEnabled { get { return smoothTerrainOption != null && smoothTerrainOption.Checked; } }
+    private ToolStripMenuItem cockpitLightOption;
+    private TrackBar cockpitInertiaSlider;
+    private int InertiaPercent { get { return cockpitInertiaSlider == null ? 0 : cockpitInertiaSlider.Value; } }
+    private readonly CockpitSpring cockpitSpring = new CockpitSpring();
+    private CockpitOffset cockpitOffset;
     private bool CdQualityArtworkEnabled { get { return cdQualityArtworkOption == null || cdQualityArtworkOption.Checked; } }
     private ToolStripMenuItem spatialAudioOption;
     private bool SmoothAudioEnabled { get { return smoothAudioOption == null || smoothAudioOption.Checked; } }
@@ -3564,7 +3579,7 @@ internal sealed class DirectFlightWindow : Form
         // Use the idle loop's direct present path for Enhanced timer frames too.
         // A deferred WM_PAINT can otherwise present a stale frame after a newer idle frame.
         timer.Tick += (sender, args) => AdvanceAndPresent(Visible && GpuTerrainActive &&
-            CurrentQualityPreset() == QualityPreset.Enhanced);
+            CurrentQualityPreset(false) == QualityPreset.Enhanced);
         Shown += (sender, args) => StartSession();
     }
 
@@ -3625,6 +3640,8 @@ internal sealed class DirectFlightWindow : Form
         SelectLighting(sharedSettings.Lighting, sunOverride);
         SelectDrawDistance(sharedSettings.DrawDistance);
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = sharedSettings.WidescreenCockpit;
+        if (cockpitLightOption != null) cockpitLightOption.Checked = sharedSettings.CockpitLighting;
+        if (cockpitInertiaSlider != null) cockpitInertiaSlider.Value = sharedSettings.CockpitInertiaPercent;
         if (vsyncOption != null) vsyncOption.Checked = sharedSettings.VSync;
         if (fpsCounterOption != null) fpsCounterOption.Checked = sharedSettings.HudFpsCounter;
         minimalHudOption.Checked = sharedSettings.MinimalHud;
@@ -3680,6 +3697,8 @@ internal sealed class DirectFlightWindow : Form
         sharedSettings.Lighting = lighting;
         sharedSettings.DrawDistance = activeDrawDistance;
         if (widescreenCockpitOption != null) sharedSettings.WidescreenCockpit = widescreenCockpitOption.Checked;
+        if (cockpitLightOption != null) sharedSettings.CockpitLighting = cockpitLightOption.Checked;
+        if (cockpitInertiaSlider != null) sharedSettings.CockpitInertiaPercent = InertiaPercent;
         if (vsyncOption != null) sharedSettings.VSync = vsyncOption.Checked;
         if (fpsCounterOption != null) sharedSettings.HudFpsCounter = fpsCounterOption.Checked;
         sharedSettings.MinimalHud = minimalHudOption.Checked;
@@ -3762,6 +3781,8 @@ internal sealed class DirectFlightWindow : Form
         SelectDistanceFog(enhanced ? ModernEngineSettings.DefaultFog : DistanceFogMode.Original);
         if (cdQualityArtworkOption != null) cdQualityArtworkOption.Checked = enhanced;
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = enhanced;
+        cockpitLightOption.Checked = enhanced;
+        cockpitInertiaSlider.Value = enhanced ? 100 : 0;
         if (modernWaterOption != null) modernWaterOption.Checked = enhanced;
         if (trueColorWaterOption != null) trueColorWaterOption.Checked = enhanced;
         if (enhanced && reflectionsOption != null) reflectionsOption.Checked = true;
@@ -3776,7 +3797,7 @@ internal sealed class DirectFlightWindow : Form
 
     private readonly ModernEngineSettings presentationSettings = new ModernEngineSettings();
 
-    private QualityPreset CurrentQualityPreset()
+    private QualityPreset CurrentQualityPreset(bool includeCockpitEffects = true)
     {
         var snap = presentationSettings;
         snap.DrawDistance = activeDrawDistance;
@@ -3785,13 +3806,15 @@ internal sealed class DirectFlightWindow : Form
         snap.SmoothTerrain = smoothTerrainOption != null && smoothTerrainOption.Checked;
         snap.CdQualityArtwork = cdQualityArtworkOption == null || cdQualityArtworkOption.Checked;
         snap.WidescreenCockpit = widescreenCockpitOption == null || widescreenCockpitOption.Checked;
+        snap.CockpitLighting = cockpitLightOption != null && cockpitLightOption.Checked;
+        snap.CockpitInertiaPercent = InertiaPercent;
         snap.WaterReflections = reflectionsOption == null || reflectionsOption.Checked;
         snap.ModernWater = modernWaterOption != null && modernWaterOption.Checked;
         snap.TrueColorWater = trueColorWaterOption != null && trueColorWaterOption.Checked;
         snap.MusicSynth = activeMusicSynth;
         snap.SpatialAudio = spatialAudioOption == null || spatialAudioOption.Checked;
         snap.SmoothAudio = smoothAudioOption == null || smoothAudioOption.Checked;
-        return snap.DetectQualityPreset();
+        return snap.DetectQualityPreset(includeCockpitEffects);
     }
 
     private void UpdateQualityPresetMenuChecks()
@@ -3969,7 +3992,7 @@ internal sealed class DirectFlightWindow : Form
 
     private void AddModernEngineMenu()
     {
-        var menu = new ToolStripMenuItem("Modern engine");
+        var menu = new ToolStripMenuItem("Modern Engine Options");
         hudMenu.Items.Add(menu);
         gpuPresentOption = new ToolStripMenuItem("GPU presentation (Direct3D 11)") { Checked = true, CheckOnClick = true };
         gpuPresentOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
@@ -4071,6 +4094,26 @@ internal sealed class DirectFlightWindow : Form
         menu.DropDownItems.Add(sunMenu);
         menu.DropDownItems.Add(drawDistanceMenu);
         menu.DropDownItems.Add(widescreenCockpitOption);
+        cockpitLightOption = new ToolStripMenuItem("Dynamic cockpit lighting") { Checked = true, CheckOnClick = true };
+        var inertiaMenu = new ToolStripMenuItem("Cockpit inertia (100%)");
+        cockpitInertiaSlider = new TrackBar {
+            Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, SmallChange = 1,
+            LargeChange = 10, Width = 200, AccessibleName = "Cockpit inertia percentage"
+        };
+        var inertiaLabel = new ToolStripLabel("100%");
+        inertiaMenu.DropDownItems.Add(inertiaLabel);
+        inertiaMenu.DropDownItems.Add(new ToolStripControlHost(cockpitInertiaSlider) { AutoSize = false, Size = cockpitInertiaSlider.Size });
+        cockpitLightOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
+        cockpitInertiaSlider.ValueChanged += (sender, args) =>
+        {
+            inertiaLabel.Text = InertiaPercent + "%";
+            inertiaMenu.Text = "Cockpit inertia (" + inertiaLabel.Text + ")";
+            if (InertiaPercent == 0) { cockpitSpring.Reset(); cockpitOffset = new CockpitOffset(); }
+            refreshScene = true;
+            Invalidate();
+        };
+        menu.DropDownItems.Add(cockpitLightOption);
+        menu.DropDownItems.Add(inertiaMenu);
         menu.DropDownItems.Add(vsyncOption);
         menu.DropDownItems.Add(fpsCounterOption);
         menu.DropDownItems.Add(new ToolStripSeparator());
@@ -4146,6 +4189,8 @@ internal sealed class DirectFlightWindow : Form
 
     private void ResetFlight(bool? initialStealth = null)
     {
+        cockpitSpring.Reset();
+        cockpitOffset = new CockpitOffset();
         hasMotionHistory = false;
         tacticalImageTick = -1;
         tacticalImageTarget = null;
@@ -4247,8 +4292,9 @@ internal sealed class DirectFlightWindow : Form
         double now = clock.Elapsed.TotalSeconds;
         CollectFlightTime(now);
         const double step = 1.0 / DirectFlight.TicksPerSecond;
-        bool enhanced = CurrentQualityPreset() == QualityPreset.Enhanced;
+        bool enhanced = CurrentQualityPreset(false) == QualityPreset.Enhanced;
         bool interpolate = enhanced && GpuTerrainActive;
+        bool inertia = GpuTerrainActive && InertiaPercent > 0;
         if (!interpolate) hasMotionHistory = false;
         audioCues.Clear();
         bool tacticalRangeChanged = false;
@@ -4342,6 +4388,7 @@ internal sealed class DirectFlightWindow : Form
                 sampleMissileWarning: cockpitTargetingView && targetingView == CdCockpitView.Forward,
                 projectedTargetDepth: ProjectedTargetDepth,
                 sampleTurretVisibility: sampleVisibility);
+            if (inertia) flight.DriveCockpit(cockpitSpring);
             ClearDisruptedTargetLock();
             // The CD validates the selected slot's visibility after firing and target cycling.
             var selectedTarget = NavigationTarget();
@@ -4388,6 +4435,7 @@ internal sealed class DirectFlightWindow : Form
                 {
                     if (interpolate) CaptureMotion();
                     flight.Step(0, 0, 0, updateVerticalGauge: false, useSimulationTimer: !liveDosTimer, sampleMissileWarning: false);
+                    if (inertia) flight.DriveCockpit(cockpitSpring);
                     ClearDisruptedTargetLock();
                     audioCues.AddRange(flight.AudioCues);
                 }
@@ -4492,6 +4540,10 @@ internal sealed class DirectFlightWindow : Form
         bool mistChanged = gpuTerrain && displayedWaterPhase != waterPhase &&
             (lighting == LightingMode.Cinematic || (activeFog == DistanceFogMode.Volumetric &&
             (hazeOption == null || hazeOption.Checked)));
+        var offset = inertia && !MinimalHudActive && !ExternalViewActive && !unobstructedView && showCdCockpit
+            ? cockpitSpring.Sample(pending, cockpitView, InertiaPercent) : new CockpitOffset();
+        bool cockpitMoved = offset.X != cockpitOffset.X || offset.Y != cockpitOffset.Y || offset.Angle != cockpitOffset.Angle;
+        cockpitOffset = offset;
         bool shakeChanged = displayedShake != flight.ScreenShake;
         displayedShake = flight.ScreenShake;
         if (!first && !resized && !refreshScene && !waterChanged && lastEye == camera.nativeEye && lastHeading == camera.headingRaw &&
@@ -4512,7 +4564,7 @@ internal sealed class DirectFlightWindow : Form
             bool fpsChanged = fpsCounterOption != null && fpsCounterOption.Checked && currentFps != displayedFps;
             if (fpsChanged) displayedFps = currentFps;
             if (mistChanged) displayedWaterPhase = waterPhase;
-            if (mistChanged || shakeChanged || pulseChanged || tacticalRangeChanged || damageWarningsChanged || displaysChanged ||
+            if (cockpitMoved || mistChanged || shakeChanged || pulseChanged || tacticalRangeChanged || damageWarningsChanged || displaysChanged ||
                 fpsChanged || (showCdHud && gaugesChanged))
             {
                 if (directGpuPresent && GpuPresentActive) RenderGpuFrame();
@@ -6113,7 +6165,9 @@ internal sealed class DirectFlightWindow : Form
                     lighting: lighting, sun: sunOverride == SunPosition.Mission ? missionSun : sunOverride,
                     objectShadows: gpuObjectShadows, storm: flight.Weather == null ? 0f : flight.Weather.Storm,
                     snow: flight.Weather != null && flight.Weather.Snowing,
-                    nightPalette: missionSun == SunPosition.Night);
+                    nightPalette: missionSun == SunPosition.Night,
+                    cockpitLighting: cockpitLightOption != null && cockpitLightOption.Checked && !MinimalHudActive &&
+                        showCdCockpit && showCockpit && !ExternalViewActive && !unobstructedView);
             }
             else if (bitmap != null && terrain.RenderedPixels != null)
                 d3dPresenter.DrawScene(terrain.RenderedPixels, bitmap.Width, bitmap.Height, rect, displayedShake);
@@ -6125,7 +6179,27 @@ internal sealed class DirectFlightWindow : Form
             bool compact = showCdCockpit && cockpitView == CdCockpitView.Compact;
             bool mountedHud = !MinimalHudActive && showCdHud && !ExternalViewActive && !unobstructedView && TargetLockView &&
                 (compact || (missionRecord != null && showCdCockpit && showCockpit));
-            if (ExternalViewActive)
+            bool interior = GpuTerrainActive && d3dPresenter.HasCockpitShader && !MinimalHudActive &&
+                !ExternalViewActive && !unobstructedView && showCdCockpit && showCockpit && !compact &&
+                cockpitLightOption != null && (cockpitLightOption.Checked || InertiaPercent > 0) &&
+                cdCockpits[(int)cockpitView - 1] != null;
+            if (interior)
+            {
+                Bitmap art = EnsureScaledCockpitCache(cdCockpits[(int)cockpitView - 1], activeWings, 2);
+                Bitmap panel = mountedHud ? PrepareCockpitAndHudBuffer(null, activeWings, displayedCamera,
+                    terrain.HudSymbols, false, 2, panelOnly: true) : null;
+                d3dPresenter.DrawInterior(art, panel, cockpitDrawRect, rect, cockpitOffset,
+                    cockpitLightOption.Checked);
+                if (mountedHud)
+                {
+                    // Projected symbology stays registered to the world. Keep the
+                    // same buffer width as the panel so switching layers never resizes it.
+                    var cues = PrepareCockpitAndHudBuffer(null, activeWings, displayedCamera,
+                        terrain.HudSymbols, true, 2);
+                    d3dPresenter.DrawCockpit(cues, cockpitDrawRect, rect);
+                }
+            }
+            else if (ExternalViewActive)
             {
                 var exterior = cdCockpits[(int)CdCockpitView.Compact - 1];
                 if (exterior != null) d3dPresenter.DrawCockpit(EnsureScaledCockpitCache(exterior, activeWings, 2), cockpitDrawRect, rect);

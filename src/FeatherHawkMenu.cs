@@ -70,7 +70,8 @@ internal sealed partial class ComancheMenuWindow : Form
     private int newPilotSlot = -1;
 
     private readonly List<HitItem> hitItems = new List<HitItem>();
-    private Rectangle drawDistanceSliderRect;
+    private Rectangle drawDistanceSliderRect, inertiaSliderRect;
+    private bool draggingInertia;
     private readonly List<Rectangle> panelRects = new List<Rectangle>();
     private readonly Stopwatch clock = new Stopwatch();
     private readonly Timer animTimer = new Timer { Interval = 15 };
@@ -97,7 +98,7 @@ internal sealed partial class ComancheMenuWindow : Form
         "|gChoose Another Pilot",
         "|gRAH-66 Overview",
         "|gDemo",
-        "|gOptions & Modern Engine",
+        "|gModern Engine Options",
         "|gBonus Gallery",
         "|gCredits",
         "|bExit"
@@ -723,6 +724,8 @@ internal sealed partial class ComancheMenuWindow : Form
             new[] { "CD Quality Artwork", settings.CdQualityArtwork ? "ON" : "OFF" },
             new[] { "Widescreen Cockpit", settings.WidescreenCockpit ? "16:9 EXTENDED" : "4:3 CLASSIC" },
             new[] { "Minimal HUD", settings.MinimalHud ? "ON" : "OFF" },
+            new[] { "Dynamic Cockpit Lighting", settings.CockpitLighting ? "ON" : "OFF" },
+            new[] { "Cockpit Inertia", settings.CockpitInertiaPercent + "%" },
             new[] { "VSync", settings.VSync ? "ON" : "OFF" },
             new[] { "Water Reflections", settings.WaterReflections ? "ON" : "OFF" },
             new[] { "Classic-Map Water", settings.ModernWater ? "ON" : "OFF" },
@@ -746,17 +749,19 @@ internal sealed partial class ComancheMenuWindow : Form
         AddGlassPanel(px, py, pw, ph);
         if (font == null) return img;
         var inks = CdDebriefText.BuildMenuInks(img);
-        font.DrawMenuText(img, px + 10, py + 4, inks['r'], "|rOptions & Modern Engine:", inks);
+        const string title = "Modern Engine Options";
+        font.DrawMenuText(img, px + (pw - font.MeasureMenuText(title)) / 2, py + 4, inks['r'], title, inks);
 
         var rows = BuildOptionRows();
         drawDistanceSliderRect = Rectangle.Empty;
         int rowTop = py + 15;
-        const int rowStep = 9;
+        const int rowStep = 8;
         for (int i = 0; i < rows.Length; i++)
         {
-            int y = rowTop + i * rowStep;
-            if (i == selectedOption) CdDebriefText.DrawHighlightBar(img, px + 1, y - 1, pw - 2, rowStep);
-            AddHit(px + 2, y - 1, pw - 4, rowStep, i);
+            int y = rowTop + i * rowStep + (i >= 9 ? 3 : 0) + (i >= 13 ? 3 : 0) +
+                (i >= 17 ? 3 : 0) + (i >= 21 ? 3 : 0);
+            if (i == selectedOption) CdDebriefText.DrawHighlightBar(img, px + 1, y, pw - 2, rowStep);
+            AddHit(px + 2, y, pw - 4, rowStep, i);
             font.DrawMenuText(img, px + 10, y, inks['g'], rows[i][0], inks);
             if (!string.IsNullOrEmpty(rows[i][1]))
             {
@@ -767,12 +772,16 @@ internal sealed partial class ComancheMenuWindow : Form
                     : inks['w'];
                 int vw = font.MeasureMenuText(val);
                 font.DrawMenuText(img, px + pw - vw - 10, y, vc, val, inks);
-                if (i == 3)
+                if (i == 3 || i == 12)
                 {
-                    // Graphical 3-stop slider bar (Default / Far / Infinite) to the left of the value text
-                    int sx = px + pw - 104, sy = y + 1, sw = 40, sh = 7;
-                    drawDistanceSliderRect = new Rectangle(sx - 2, y - 1, sw + 4, rowStep);
-                    DrawOptionSlider(img, sx, sy, sw, sh, (int)settings.DrawDistance, 2, inks);
+                    const int trackWidth = 46;
+                    // Reserve the widest readout so the tracks stay aligned as values change.
+                    int trackRight = px + pw - 10 - font.MeasureMenuText("INFINITE") - 5;
+                    var track = new Rectangle(trackRight - trackWidth, y, trackWidth, rowStep);
+                    if (i == 3) drawDistanceSliderRect = track;
+                    else inertiaSliderRect = track;
+                    DrawOptionSlider(img, track.X, track.Y, track.Width, 7,
+                        i == 3 ? (int)settings.DrawDistance : settings.CockpitInertiaPercent, i == 3 ? 2 : 100, inks);
                 }
             }
         }
@@ -792,13 +801,12 @@ internal sealed partial class ComancheMenuWindow : Form
             for (int xx = x; xx < x + w; xx++)
                 img.Pixels[yy * img.Width + xx] = yy == trackY ? dark : mid;
         // Filled active bar up to thumb
-        int knobX = x + (maxValue > 0 ? (w - 5) * value / maxValue : 0);
+        int knobX = x + (maxValue > 0 ? ((w - 5) * value + maxValue/2) / maxValue : 0);
         for (int xx = x + 1; xx <= knobX + 2; xx++)
             img.Pixels[(trackY + 1) * img.Width + xx] = fill;
-        // 3 crisp stop ticks (Default / Far / Infinite)
-        for (int s = 0; s <= maxValue; s++)
+        for (int s = 0; s <= maxValue; s += maxValue > 10 ? 10 : 1)
         {
-            int tx = x + 2 + (maxValue > 0 ? (w - 5) * s / maxValue : 0);
+            int tx = x + 2 + (maxValue > 0 ? ((w - 5) * s + maxValue/2) / maxValue : 0);
             img.Pixels[y * img.Width + tx] = mid;
             img.Pixels[(y + h - 1) * img.Width + tx] = mid;
         }
@@ -879,11 +887,37 @@ internal sealed partial class ComancheMenuWindow : Form
         if (activeFlight == null) Invalidate();
     }
 
+    private void SetInertiaFromMouse(int x)
+    {
+        selectedOption = 12;
+        // Use client pixels for dragging so the short track still supports 1% steps.
+        Rectangle menu = MenuDrawRectangle();
+        double column = (x - menu.Left) * 320.0 / Math.Max(1, menu.Width);
+        double fraction = (column - inertiaSliderRect.Left - 2.5) / (inertiaSliderRect.Width - 5);
+        settings.CockpitInertiaPercent = (int)Math.Round(100 * Math.Max(0, Math.Min(1, fraction)));
+        MarkDirty();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs args)
+    {
+        base.OnMouseCaptureChanged(args);
+        if (!Capture && draggingInertia)
+        {
+            draggingInertia = false;
+            SaveConfig();
+        }
+    }
+
     protected override void OnMouseMove(MouseEventArgs args)
     {
         base.OnMouseMove(args);
         if (activeFlight != null || editingNewPilot) return;
         Point m = ClientToMenu320(args.Location);
+        if (screen == MenuScreen.Options && draggingInertia)
+        {
+            SetInertiaFromMouse(args.X);
+            return;
+        }
         if (screen == MenuScreen.Options && (args.Button & MouseButtons.Left) != 0 && !drawDistanceSliderRect.IsEmpty && drawDistanceSliderRect.Contains(m))
         {
             selectedOption = 3;
@@ -922,6 +956,13 @@ internal sealed partial class ComancheMenuWindow : Form
         {
             foreach (var item in hitItems)
                 if (item.Bounds320.Contains(m)) { GalleryAction(item.Index); break; }
+            return;
+        }
+        if (screen == MenuScreen.Options && inertiaSliderRect.Contains(m))
+        {
+            draggingInertia = true;
+            Capture = true;
+            SetInertiaFromMouse(args.X);
             return;
         }
         if (screen == MenuScreen.Options && !drawDistanceSliderRect.IsEmpty && drawDistanceSliderRect.Contains(m))
@@ -1202,34 +1243,38 @@ internal sealed partial class ComancheMenuWindow : Form
             case 8: settings.CdQualityArtwork = !settings.CdQualityArtwork; break;
             case 9: settings.WidescreenCockpit = !settings.WidescreenCockpit; break;
             case 10: settings.MinimalHud = !settings.MinimalHud; break;
-            case 11: settings.VSync = !settings.VSync; break;
-            case 12: settings.WaterReflections = !settings.WaterReflections; break;
-            case 13: settings.ModernWater = !settings.ModernWater; break;
-            case 14: settings.HudFpsCounter = !settings.HudFpsCounter; break;
-            case 15:
+            case 11: settings.CockpitLighting = !settings.CockpitLighting; break;
+            case 12:
+                settings.CockpitInertiaPercent = Math.Max(0, Math.Min(100, settings.CockpitInertiaPercent + dir * 5));
+                break;
+            case 13: settings.VSync = !settings.VSync; break;
+            case 14: settings.WaterReflections = !settings.WaterReflections; break;
+            case 15: settings.ModernWater = !settings.ModernWater; break;
+            case 16: settings.HudFpsCounter = !settings.HudFpsCounter; break;
+            case 17:
                 if (settings.Sound && settings.Music) { settings.Music = false; }
                 else if (settings.Sound) { settings.Sound = false; settings.Music = false; }
                 else { settings.Sound = true; settings.Music = true; }
                 UpdateMenuMusic();
                 break;
-            case 16:
+            case 18:
                 int modeCount = 3;
                 settings.MusicSynth = (MusicSynthMode)(((int)settings.MusicSynth + dir + modeCount) % modeCount);
                 UpdateMenuMusic();
                 break;
-            case 17:
+            case 19:
                 settings.SmoothAudio = !settings.SmoothAudio;
                 if (!settings.SmoothAudio) settings.SpatialAudio = false;
                 break;
-            case 18:
+            case 20:
                 settings.SpatialAudio = !settings.SpatialAudio;
                 if (settings.SpatialAudio) settings.SmoothAudio = true;
                 break;
-            case 19: settings.Controller = !settings.Controller; break;
-            case 20: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
-            case 21: ToggleFullscreen(); break;
-            case 22: ChangeCdPathFromOptions(); return;
-            case 23: GoToScreen(MenuScreen.MainMenu); return;
+            case 21: settings.Controller = !settings.Controller; break;
+            case 22: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
+            case 23: ToggleFullscreen(); break;
+            case 24: ChangeCdPathFromOptions(); return;
+            case 25: GoToScreen(MenuScreen.MainMenu); return;
         }
         SaveConfig();
         MarkDirty();

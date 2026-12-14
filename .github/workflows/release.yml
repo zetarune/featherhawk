@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.4.0)'
+        description: 'Release tag (e.g. v1.5.0)'
         required: true
-        default: 'v1.4.0'
+        default: 'v1.5.0'
 
 permissions:
   contents: write
@@ -55,20 +55,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $notes = @'
-          **FeatherHawk v1.4 brings smoother flight, steadier target tracking and improved gamepad response.**
+          **FeatherHawk v1.5 adds adjustable cockpit inertia and lighting that works with the original pixel art.**
 
-          ![Siberian Chill over a snowy mountain valley](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v13.png)
+          ![Oil Tank Holiday at sunset](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-sunset-v15.png)
 
-          ## Smoother motion
-          - The camera, moving sprites and their shadows now move between the 15 Hz simulation ticks. The lock reticle follows the same position as the sprite through turns and banking.
-          - At normal speed, the motion filter adds about 4.2 ms of visual delay during steady movement.
-          - The renderer reuses unchanged cockpit camera views and calculates terrain depth only where rain and snow need it.
+          ## Inside the cockpit
+          - **Cockpit Inertia** lets the panel follow a turn and settle as you level out. Choose 0% for a fixed cockpit or 100% for full movement. The projected HUD and outside view remain steady relative to the camera.
+          - **Dynamic Cockpit Lighting** brightens and darkens the existing artwork in discrete steps. The panel dims at night while the instruments remain bright.
 
-          ## Controller response
-          The left stick has a circular dead zone of about 24%. Horizontal yaw uses about 27%. Both scale linearly to full input beyond the dead zone.
+          ## Try it
+          Open **Modern Engine Options** from the main menu or right-click in flight. Enhanced enables lighting and sets inertia to 100%. Original switches both off. Upgrades keep saved settings.
 
-          ## Enable the improvements
-          Fresh installs start in **Enhanced** with **GPU Voxel Terrain** on. Upgrades keep saved settings. If your profile shows **Custom**, choose **Options & Modern Engine → Overall Quality → Enhanced** and enable GPU Voxel Terrain for smooth motion. **Original** keeps the previous movement, reticle and controller behavior.
+          Use **GPU Voxel Terrain** and a full cockpit view (`1`–`4`). Press `Shift+H` in forward view if Minimal HUD is active. Minimal HUD, Compact and external views are unchanged.
 
           ## Install or upgrade
           1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.

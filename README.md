@@ -2,13 +2,15 @@
   <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
 </p>
 
-# FeatherHawk (v1.4)
+# FeatherHawk (v1.5)
 
 **FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
 > **Note:** The original game data is not bundled. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
 ## What's new
+
+**New in 1.5 — Cockpit inertia and pixel-art lighting.** Bank into a turn and the panel follows with a slight delay, then settles as you level out. Adjust **Cockpit Inertia** from 0% to 100% in **Modern Engine Options**. Sunlight picks out the existing pixels along the canopy rails and buttons. At night the panel darkens while the instruments stay readable. Enhanced enables both effects by default. Original leaves them off.
 
 **New in 1.4 — Smoother flight and target tracking.** Enhanced mode now smooths camera and sprite movement between simulation ticks. The lock reticle follows the same motion as the sprite, including through turns and banking. The engine also spends less time drawing weather and cockpit camera views. New controller dead zones reduce stick drift.
 
@@ -22,18 +24,18 @@ Choose **Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** a
 
 ## Screenshots
 
-![Sunset in Oil Tank Holiday with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-cinematic-v13.png)
+![Sunset in Oil Tank Holiday with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-v15.png)
 
 **Oil Tank Holiday at sunset** with **Minimal HUD**, **Cinematic lighting**, **Volumetric fog** and **Smooth Bilinear Terrain**. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
-All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only the image above uses bilinear smoothing. The gallery below shows traditional voxel terrain.
+All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only the Minimal HUD image above uses bilinear smoothing. The gallery below shows traditional voxel terrain.
 
 | | |
 | :---: | :---: |
-| ![Oil tanks casting long shadows at sunset](assets/screenshots/oiltank-depot-shadows-voxel-cinematic-v13.png)<br>**Oil Tank Holiday** — Long shadows across the depot at sunset | ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v13.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit |
-| ![Sunrise over Oil Tank Holiday](assets/screenshots/oiltank-sunrise-cinematic-v13.png)<br>**Sunrise** — Morning mist along the river in *Oil Tank Holiday* | ![Sun reflected on the river at sunset](assets/screenshots/oiltank-sunset-water-cinematic-v13.png)<br>**Sunset** — Reflected sunlight on the river in *Oil Tank Holiday* |
-| ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-cinematic-v13.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-cinematic-v13.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
-| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-cinematic-v13.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v13.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
+| ![Daylight on the cockpit panel above the valley](assets/screenshots/oiltank-day-v15.png)<br>**Daylight** — Sunlight catches the buttons and canopy rails in *Oil Tank Holiday* | ![Illuminated instruments in the dark cockpit](assets/screenshots/oiltank-night-v15.png)<br>**Night** — The panel dims while the map, camera and gauges stay bright |
+| ![Morning mist above the dam](assets/screenshots/oiltank-sunrise-v15.png)<br>**Sunrise** — Passing the dam in early morning mist | ![Oil tanks in the orange light of sunset](assets/screenshots/oiltank-sunset-v15.png)<br>**Sunset** — Long shadows across the depot |
+| ![Banking through snowfall over a mountain valley](assets/screenshots/siberian-chill-v15.png)<br>**Siberian Chill** — Banking through snow above a mountain river | ![Desert peaks rising above the water](assets/screenshots/mr-sandman-v15.png)<br>**Mr. Sandman** — Looking across the water toward the desert peaks |
+| ![River winding through a misty valley](assets/screenshots/oiltank-river-v15.png)<br>**Panoramic view** — Following the river with the cockpit hidden | ![Modern Engine Options](assets/screenshots/modern-engine-options.png)<br>**Modern Engine Options** — Adjust cockpit inertia and toggle dynamic lighting |
 
 ## Bonus Gallery
 
@@ -58,8 +60,8 @@ Click the tabs and on-screen controls, or use the keyboard.
 2. On first launch (if not auto-detected), select or drag-and-drop your original CD data folder (containing `CMOBASE` and `COMANCHE`).
    - Optional: tick **Copy CD files into local data folder** if you are mounting a CD/ISO so you never need to mount it again.
    - Or simply place your `CMOBASE` and `COMANCHE` folders in a `data/` folder beside the executable.
-3. Your data path and all **Options & Modern Engine** settings are saved automatically in `featherhawk-config.json` beside the executable.
-   - Hold **`Shift`** while launching, run `FeatherHawk.exe --setup`, or click **Options & Modern Engine → CD Data Path** to change the data folder anytime.
+3. Your data path and all **Modern Engine Options** settings are saved automatically in `featherhawk-config.json` beside the executable.
+   - Hold **`Shift`** while launching, run `FeatherHawk.exe --setup`, or click **Modern Engine Options → CD Data Path** to change the data folder anytime.
    - Power users can also set the `FEATHERHAWK_DATA` environment variable or pass a folder path as an argument (`FeatherHawk.exe "D:\path\to\CD"`).
 
 ## Key Features
@@ -67,10 +69,10 @@ Click the tabs and on-screen controls, or use the keyboard.
 - **1:1 Original Gameplay & Mission Parity:** Reads all 100 missions across 10 campaigns (`0.MIS`–`9.MIS`), briefings, pilot rosters (`COMANCHE.NAM`), demos (`DEMO0.SCR`–`DEMO3.SCR`), flight physics, weapons, countermeasures, targeting, weather, and debriefs directly from the original CD assets.
 - **Minimal HUD** keeps the compass, flight cues and both live cockpit displays visible while opening up the forward view. Toggle it with `Shift+H`, in Options or from the in-flight right-click menu.
 - **Bilinear terrain smoothing** blends the height and color of neighboring terrain cells for smoother slopes and ridgelines. Enable **Smooth Bilinear Terrain** in Options with GPU Voxel Terrain active. Both quality presets leave it off by default.
-- **Volumetric fog** is the default for the Enhanced quality preset. It follows the terrain and mission wind. Low mist gathers in valleys, with cooler shadows behind ridges and brighter haze toward the sun. Select **Distance Fog → Volumetric** in Options or the in-flight **Modern engine** menu with GPU Voxel Terrain and Haze enabled.
+- **Volumetric fog** is the default for the Enhanced quality preset. It follows the terrain and mission wind. Low mist gathers in valleys, with cooler shadows behind ridges and brighter haze toward the sun. Select **Distance Fog → Volumetric** in Options or the in-flight **Modern Engine Options** menu with GPU Voxel Terrain and Haze enabled.
 - **Object shadows** follow the sun and terrain in Cinematic lighting. The renderer uses the original sprite silhouettes to approximate the shadows of scenery, vehicles and your helicopter. Higher aircraft cast softer shadows.
 - **Weather** affects sunlight, mist and visibility. The cloud shadows use a moving pattern independent of the painted CD sky. In Cinematic lighting, rain and snow thicken the haze over about three seconds. It clears over about five seconds. The original mission controls precipitation timing.
-- **Solar lighting** uses **Cinematic** by default with Enhanced quality. Enable GPU Voxel Terrain to see it. In flight, right-click and open **Modern engine → Sun position (this flight)** to compare Sunrise, Morning, Midday, Sunset and Night. Choose Mission to restore the automatic setting. The renderer estimates the light direction from the terrain artwork and the elevation from the mission sky and night setting. The sun stays fixed during flight. Changing the sun position preserves the mission's original palette.
+- **Solar lighting** uses **Cinematic** by default with Enhanced quality. Enable GPU Voxel Terrain to see it. In flight, right-click and open **Modern Engine Options → Sun position (this flight)** to compare Sunrise, Morning, Midday, Sunset and Night. Choose Mission to restore the automatic setting. The renderer estimates the light direction from the terrain artwork and the elevation from the mission sky and night setting. The sun stays fixed during flight. Changing the sun position preserves the mission's original palette.
 - **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. This is the previous default from v1.1.
 - **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
 - **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
@@ -108,7 +110,7 @@ FeatherHawk supports native analog flight via Windows **XInput** (`xinput1_4.dll
 With **Enhanced** selected, the left stick uses a circular dead zone of about 24% and horizontal yaw uses about 27%. Travel beyond each dead zone scales linearly to full input. Diagonal cyclic input is limited to the same maximum magnitude as straight input. **Original** and **Custom** retain the previous per-axis response.
 
 **How to enable:**
-- Toggle **Options & Modern Engine → `Controller Flight: ON`** from the main menu (saved in `featherhawk-config.json`), or
+- Toggle **Modern Engine Options → `Controller Flight: ON`** from the main menu (saved in `featherhawk-config.json`), or
 - Right-click in flight and check **Controller flight controls**.
 
 | Input | Action |
@@ -128,19 +130,21 @@ With **Enhanced** selected, the left stick uses a circular dead zone of about 24
 
 ## Options, Quality Presets & In-Flight Menu
 
-All settings are saved automatically to `featherhawk-config.json` beside the executable and can be changed either from **Main Menu → Options & Modern Engine** or live mid-flight via the **right-click context menu**.
+All settings are saved automatically to `featherhawk-config.json` beside the executable and can be changed either from **Main Menu → Modern Engine Options** or live mid-flight via the **right-click context menu**.
 
-### Upgrading to v1.4
+### Upgrading to v1.5
 
 **Enhanced** is the default on a fresh install. Motion smoothing runs automatically with Enhanced and GPU Voxel Terrain enabled. The simulation still runs at 15 Hz. At normal game speed, the smoothing adds about 4.2 ms of visual delay during steady motion.
 
-Upgrades keep your saved settings. If the menu shows **Custom**, select **Options & Modern Engine → Overall Quality → Enhanced** to enable the new motion and controller response. **Original** retains the previous sprite movement, reticle alignment and controller response.
+Upgrades keep your saved settings. If the menu shows **Custom**, select **Modern Engine Options → Overall Quality → Enhanced** to enable both cockpit effects along with motion smoothing and enhanced controller response. **Original** retains the previous sprite movement, reticle alignment and controller response.
 
 Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when updating the portable build. The old Enhanced fog setting maps to Volumetric, and Original stays Original. Saved lighting choices take priority. Older profiles without a lighting setting get Cinematic lighting unless they use the Original quality preset.
 
+Both cockpit effects require GPU Voxel Terrain and a full cockpit view (`1`–`4`). They leave Minimal HUD, Compact and external views unchanged. Adjust each effect separately in **Modern Engine Options** from the main menu or by right-clicking in flight. Changing just these two settings preserves your existing motion smoothing and controller response.
+
 ### Overall Quality Presets
 
-Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-click → Modern engine → Overall quality preset**) to switch all enhancements in one click. Both presets preserve **`Ultra (GPU)`** and your chosen **Render Resolution (`2160p`)** so the display always stays crisp and high-resolution. Changing any individual toggle afterward automatically labels the preset **`CUSTOM`**.
+Select **Overall Quality** at the top of *Modern Engine Options* (or **Right-click → Modern Engine Options → Overall quality preset**) to switch all enhancements in one click. Both presets preserve **`Ultra (GPU)`** and your chosen **Render Resolution (`2160p`)** so the display always stays crisp and high-resolution. Changing any individual toggle afterward automatically labels the preset **`CUSTOM`**.
 
 | Setting | `ORIGINAL` (Classic DOS, High-Res) | `ENHANCED` (Modern Defaults) |
 | --- | --- | --- |
@@ -149,6 +153,8 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 | **Lighting (GPU)** | `ORIGINAL` (baked lighting) | `CINEMATIC` (sun, object and terrain shadows, moving cloud shade and lit mist) |
 | **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (filtered sprites up to 1080p) |
 | **Motion (GPU)** | Tick-based sprites and original marker alignment | Moving sprites and the lock marker share an interpolated position between the 15 Hz simulation ticks |
+| **Dynamic Cockpit Lighting** | `OFF` | `ON` |
+| **Cockpit Inertia** | `0%` | `100%` |
 | **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
 | **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
 | **Smooth Bilinear Terrain** | `OFF` (crisp voxels) | `OFF` (crisp voxels) |
@@ -158,7 +164,7 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 
 ### Modern Engine & Visual/Audio Enhancements
 
-Available in **Options & Modern Engine** and **Right-click → Modern engine** (plus top-level *Terrain detail* and *Render resolution limit*):
+Available in **Modern Engine Options** and **Right-click → Modern Engine Options** (plus top-level *Terrain detail* and *Render resolution limit*):
 
 | Option | Default | What It Does |
 | --- | --- | --- |
@@ -172,6 +178,8 @@ Available in **Options & Modern Engine** and **Right-click → Modern engine** (
 | **Smooth Bilinear Terrain** | `OFF` | Applies bilinear height & color filtering across terrain cells to soften blocky voxel steps (kept OFF by default to preserve the crisp classic voxel look). |
 | **CD Quality Artwork** | `ON` | Uses a sprite layer up to `1920×1080`. Alpha-aware mipmaps preserve transparent edges on distant objects, and finer horizontal placement smooths movement. Choose `OFF` for nearest-neighbor sprites up to `640×360`. This setting is independent of terrain smoothing. |
 | **Widescreen Cockpit** | `16:9 EXTENDED` | `16:9 EXTENDED` composites seamless pixel-matched side wings (`release/widescreen/consol1_wings.png`–`consol5_wings.png`) around your untouched 4:3 CD cockpit art across all views. `4:3 CLASSIC` shows only the original unstretched 4:3 CD cockpit. |
+| **Dynamic Cockpit Lighting** | `ON` | Sunlight brightens or darkens existing cockpit pixels in discrete steps. At night the panel dims while the displays and indicator lamps stay bright. |
+| **Cockpit Inertia** | `100%` | Drag the slider from `0%` (stationary) to `100%` (full movement), or use the left and right arrows in Options for 5% steps. This scales panel movement and rotation while keeping the same settling time. The outside view, projected HUD and lock marker stay independent. |
 | **Minimal HUD** | `OFF` | Hides the forward cockpit, places speed and FPS on either side of the compass and keeps flight cues near the sight. Both live displays, ammo, gauges, countermeasures and warnings sit along the bottom. Toggle in flight with `Shift+H` or right-click and select **Minimal HUD**. |
 | **VSync** | `ON` | Synchronizes Direct3D 11 frame presentation to monitor refresh rate to eliminate screen tearing. Turn OFF for uncapped framerate benchmarking. |
 | **HUD FPS Counter** | `ON` | Displays a live framerate readout in the cockpit HUD using the original phosphor-green bitmap font alongside the speedometer. |

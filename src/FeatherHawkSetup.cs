@@ -19,6 +19,9 @@ public sealed class ComancheConfig
     public string Lighting { get; set; }
     public string DistanceFog { get; set; }
     public string DrawDistance { get; set; }
+    public bool? CockpitLighting { get; set; }
+    public bool? CockpitInertia { get; set; } // Older on/off profiles
+    public int? CockpitInertiaPercent { get; set; }
     public bool? WidescreenCockpit { get; set; }
     public bool? VSync { get; set; }
     public bool? HudFpsCounter { get; set; }
@@ -159,9 +162,13 @@ public sealed class ComancheConfig
             // Older profiles have no lighting field. Recognise the original preset
             // after loading all its settings before applying the modern default.
             settings.Lighting = LightingMode.Original;
-            if (settings.DetectQualityPreset() != QualityPreset.Original)
+            if (settings.DetectQualityPreset(false) != QualityPreset.Original)
                 settings.Lighting = ModernEngineSettings.DefaultLighting;
         }
+        bool enhanced = settings.DetectQualityPreset(false) == QualityPreset.Enhanced;
+        settings.CockpitLighting = CockpitLighting ?? enhanced;
+        int inertia = CockpitInertiaPercent ?? ((CockpitInertia ?? enhanced) ? 100 : 0);
+        settings.CockpitInertiaPercent = Math.Max(0, Math.Min(100, inertia));
     }
 
     internal void CaptureFrom(ModernEngineSettings settings, bool fullscreen)
@@ -178,6 +185,9 @@ public sealed class ComancheConfig
         EnhancedFog = settings.DistanceFog != DistanceFogMode.Original;
         DrawDistance = settings.DrawDistance.ToString();
         WidescreenCockpit = settings.WidescreenCockpit;
+        CockpitLighting = settings.CockpitLighting;
+        CockpitInertiaPercent = settings.CockpitInertiaPercent;
+        CockpitInertia = settings.CockpitInertiaPercent > 0;
         VSync = settings.VSync;
         HudFpsCounter = settings.HudFpsCounter;
         MinimalHud = settings.MinimalHud;
