@@ -261,6 +261,9 @@ internal sealed class Terrain
     // The terrain format has at most 250 slices, including the sky sentinel.
     private byte[] terrainDepth;
     private long[] spriteDepth;
+    // Forward map distance, weighted by the same coverage as the premultiplied sprite layer.
+    internal float[] SpriteDistance { get; private set; }
+    private bool cpuSpriteHaze;
     private int[] spriteObjectRanks;
     private byte[] spriteSilhouette;
     private int fogOffset;
@@ -541,11 +544,13 @@ internal sealed class Terrain
     {
         WaterVisible = false;
         spritePixelsWritten = false;
+        cpuSpriteHaze = false;
         highResSprites = useHighResSprites && width > 192;
         smoothHighResSprites = smoothSprites;
-        if (pixels == null || pixels.Length != width * height)
+        if (SpriteDistance == null || pixels.Length != width * height)
         {
             pixels = new int[width * height];
+            SpriteDistance = new float[pixels.Length];
             terrainDepth = new byte[pixels.Length];
             spriteDepth = new long[pixels.Length];
             spriteDirtyValid = false;
@@ -560,6 +565,7 @@ internal sealed class Terrain
                 int len = (y1 - y0 + 1) * width;
                 Array.Clear(pixels, start, len);
                 Array.Clear(spriteDepth, start, len);
+                Array.Clear(SpriteDistance, start, len);
             }
             spriteDirtyValid = false;
         }
@@ -649,7 +655,7 @@ internal sealed class Terrain
                 targets: groundTargets, drawExplosions: true);
         if (weather != null)
         {
-            if (weather.Draw(pixels, terrainDepth, width, height, visible, camera.nativePitch, rolls, null, true, alphaOverlay: true))
+            if (weather.Draw(pixels, terrainDepth, width, height, visible, camera.nativePitch, rolls, null, true, alphaOverlay: true, spriteDistance: SpriteDistance))
             {
                 spritePixelsWritten = true;
                 spriteDirtyMinY = 0;
@@ -769,7 +775,9 @@ internal sealed class Terrain
         int waterPhase = 0, bool waterReflections = true, bool clouds = true, int[] objectRanks = null, bool waterBeforeObjects = false,
         bool modernWaterReflections = false, bool trueColorWater = false, bool updateBitmap = true)
     {
+        SpriteDistance = null;
         bool direct = camera.nativeEye.HasValue;
+        cpuSpriteHaze = direct && haze;
         bool classicWater = waterMap != null && waterMap.HasWater;
         bool syntheticWater = modernWaterReflections && waterMap != null && waterMap.HasModernWater;
         bool reflectWater = direct && waterReflections && (classicWater || syntheticWater);
@@ -1243,6 +1251,7 @@ internal sealed class Terrain
             if (!TryProjectObject(camera, xRaw, yRaw, visible, out depth, out layer, out column)) continue;
             // DOS sprite coordinates use a wider logical range so clipped sprites can cross the viewport edge.
             if (depth > 0x3fffffff || column < -28 || column > 211) continue;
+            float distanceCells = depth / 1048576f;
             int projection = ProjectionOffset + layer * SliceSize + 8;
             int elevation = round != null ? round.Elevation : target != null ? target.Elevation
                 : CdWorldSprites.FuelElevation(data[point.Y * 1024 + point.X]);
@@ -1373,6 +1382,7 @@ internal sealed class Terrain
                             if (c == 0) continue;
 
                             pixels[index] = pal[c];
+                            SpriteDistance[index] = distanceCells;
                             spritePixelsWritten = true;
                             if (y < spriteDirtyMinY) spriteDirtyMinY = y;
                             if (y > spriteDirtyMaxY) spriteDirtyMaxY = y;
@@ -1437,6 +1447,7 @@ internal sealed class Terrain
                         }
                         int sampled = unchecked((int)(((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b));
                         pixels[index] = BlendPremulOver(sampled, a, pixels[index]);
+                        SpriteDistance[index] += (distanceCells - SpriteDistance[index]) * (a / 255f);
                         spritePixelsWritten = true;
                         if (y < spriteDirtyMinY) spriteDirtyMinY = y;
                         if (y > spriteDirtyMaxY) spriteDirtyMaxY = y;
@@ -1481,7 +1492,13 @@ internal sealed class Terrain
                     int spriteRow = (213 - logicalRow - roll - camera.nativePitch) & 255;
                     if (spriteRow < spriteSilhouette[occlusionLayer * 192 + projectedColumn] ||
                         spriteDepth[index] > spritePriority) continue;
-                    pixels[index] = palette[color];
+                    if (SpriteDistance != null) SpriteDistance[index] = distanceCells;
+                    if (cpuSpriteHaze && layer > visible - (visible >> 2))
+                    {
+                        int shade = color + (layer > visible - (visible >> 3) ? 256 : 0);
+                        pixels[index] = nativeFog != null ? nativeFog[shade] : palette[data[fogOffset + shade]];
+                    }
+                    else pixels[index] = palette[color];
                     spritePixelsWritten = true;
                     if (y < spriteDirtyMinY) spriteDirtyMinY = y;
                     if (y > spriteDirtyMaxY) spriteDirtyMaxY = y;

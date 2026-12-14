@@ -783,7 +783,7 @@ internal sealed class CdWeather
     }
 
     internal bool Draw(int[] pixels, byte[] terrainDepth, int width, int height, int visible,
-        int pitch, byte[] rolls, byte[] waterMask, bool foreground, bool alphaOverlay = false)
+        int pitch, byte[] rolls, byte[] waterMask, bool foreground, bool alphaOverlay = false, float[] spriteDistance = null)
     {
         bool drewAny = false;
         int translucentPremul = 0;
@@ -816,7 +816,10 @@ internal sealed class CdWeather
                 bool translucent = rain || i < 96;
                 if (translucent && waterMask != null && waterMask[index] >= 0xfb) continue;
                 if (alphaOverlay)
+                {
                     pixels[index] = translucent ? translucentPremul : snowColor;
+                    if (spriteDistance != null) spriteDistance[index] = 0;
+                }
                 else
                     pixels[index] = translucent ? BlendPrecipitation(pixels[index]) : snowColor;
                 drewAny = true;
@@ -5760,7 +5763,7 @@ internal sealed class DirectFlightWindow : Form
                     cloudsOption == null || cloudsOption.Checked,
                     smooth, classicWater, modernWater, reflectWater,
                     chaseView || crashChaseView, displayedWaterPhase,
-                    gpuSpriteHasPixels ? gpuSpritePixels : null, gpuSpriteW, gpuSpriteH,
+                    gpuSpriteHasPixels ? gpuSpritePixels : null, terrain.SpriteDistance, gpuSpriteW, gpuSpriteH,
                     enhancedFog: enhancedFog, camDirX: camDirX, camDirY: camDirY,
                     smoothSprites: CdQualityArtworkEnabled && !(chaseView || crashChaseView),
                     volumetric: activeFog == DistanceFogMode.Volumetric, mistOffset: flight.MistOffset,

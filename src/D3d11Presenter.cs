@@ -87,7 +87,7 @@ float4 PSSharpBilinear(VSOut i) : SV_TARGET
 }
 ";
 
-    private const string CsTerrainSource = @"
+    private const string CsAtmosphereSource = @"
 cbuffer TerrainParams : register(b0)
 {
     uint   dstW;
@@ -110,15 +110,12 @@ cbuffer TerrainParams : register(b0)
     float4 mistParams;     // xy = wind offset in UV, zw = camera UV
 };
 
-Texture2D<float>  heightTex    : register(t0);
-Texture2D<float4> colorTex     : register(t1);
 Texture2D<float4> skyTex       : register(t2);
-Texture2D<float4> sliceTex     : register(t3); // 1024x2: row 0 = (uC, vC, du, dv), row 1 = (slopeRow, biasRow, fogAmt, unused)
+Texture2D<float4> sliceTex     : register(t3); // row 0 = (uC, vC, du, dv), row 1 = (slopeRow, biasRow, fogAmt, distanceCells)
 Texture2D<float>  rollTex      : register(t4); // 192x1 signed roll rows
 Texture2D<float4> mistTex      : register(t6); // shadow ceiling, ground, periodic noise
 Texture2D<float>  waterMaskTex : register(t5); // 1024x1024: 0=land, ~0.5=modernWater, 1.0=classicWater
 
-SamplerState sampPointWrap  : register(s0);
 SamplerState sampLinearWrap : register(s1);
 SamplerState sampSkyLinear  : register(s2); // wrap-U, clamp-V
 
@@ -216,32 +213,14 @@ float3 VolumeFog(float3 surface, float3 horizon, float3 mist, float sun, float2 
     return scatter + trans * lerp(horizon, surface, transmission);
 }
 
-[numthreads(64, 1, 1)]
-void CSTerrain(uint3 tid : SV_DispatchThreadID)
+void FogLighting(float lateral, float skyColF, out float3 farFogCol, out float3 valleyCol, out float sunPhase)
 {
-    uint x = tid.x;
-    if (x >= dstW) return;
-
-    bool haze         = (flags & 1u) != 0;
-    bool clouds       = (flags & 2u) != 0;
-    bool smooth       = (flags & 4u) != 0;
-    bool classicWater = (flags & 8u) != 0;
-    bool modernWater  = (flags & 16u) != 0;
-    bool enhancedFog  = (flags & 128u) != 0;
-    bool volumetric   = (flags & 256u) != 0;
-    float sunPhase = 0.0;
-    bool trackWater   = classicWater || modernWater;
-
-    float logicalX = ((float)x + 0.5) * 192.0 / (float)dstW;
-    float lateral  = logicalX - 95.5;
-    float roll     = SampleRoll(logicalX, smooth);
-
-    // Match the distant haze to the sky and the map lighting.
-    float skyColF = skyPhase + 191.5 - logicalX;
-    float3 farFogCol = fogColor.rgb;
-    float3 valleyCol = valleyFogColor.rgb;
-    float mistDrift = (float)waterPhase * 0.0022;
-    if (haze && enhancedFog)
+    bool clouds = (flags & 2u) != 0;
+    bool volumetric = (flags & 256u) != 0;
+    farFogCol = fogColor.rgb;
+    valleyCol = valleyFogColor.rgb;
+    sunPhase = 0.0;
+    if ((flags & 129u) == 129u)
     {
         farFogCol = lerp(fogColor.rgb, HorizonLight(skyColF, clouds), 0.76);
 
@@ -266,6 +245,96 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
         farFogCol = saturate(farFogCol + warmGlow * sunMie * 0.24);
         valleyCol = saturate(lerp(valleyFogColor.rgb, farFogCol, 0.32) + warmGlow * sunMie * 0.16);
     }
+}
+
+float3 ApplyFog(float3 col, float3 farFogCol, float3 valleyCol, float sunPhase,
+                float lateral, float4 s0, float4 s1, float h)
+{
+    bool enhancedFog = (flags & 128u) != 0;
+    bool volumetric = (flags & 256u) != 0;
+    float2 uv = s0.xy + lateral * s0.zw;
+    float mistDrift = (float)waterPhase * 0.0022;
+    float maxDist = max(1.0, fogAtmoParams.w);
+    float valleyBaseH = fogAtmoParams.x;
+    float valleyFalloff = fogAtmoParams.y;
+    float valleyStrength = fogAtmoParams.z;
+    float eyeValleyArg = max(0.0, (nativeEye - valleyBaseH) * valleyFalloff);
+    float expEyeValley = exp(-eyeValleyArg);
+
+    if (volumetric && s1.w > 0.0)
+    {
+        col = VolumeFog(col, farFogCol, valleyCol, sunPhase, s0.zw, lateral, s1.w, h);
+    }
+    else if (enhancedFog && s1.w > 0.0)
+    {
+        float d = s1.w;
+        float t = saturate(d / maxDist);
+
+        // 1. Volumetric Low-Lying Valley & Mountain Mist (analytical exponential height-fog integral)
+        // Delicate, translucent low-lying mist pooling in valleys & passes while peaks rise crisp above.
+        if (valleyStrength > 0.001)
+        {
+            float hArg = max(0.0, (h - valleyBaseH) * valleyFalloff);
+            float dhArg = hArg - eyeValleyArg;
+            float avgDensity = abs(dhArg) < 0.02
+                ? expEyeValley * (1.0 - 0.5 * dhArg)
+                : (expEyeValley - exp(-hArg)) / dhArg;
+            float basinPool = exp(-hArg * 1.35);
+            float effDensity = avgDensity * 0.45 + basinPool * 0.55;
+            float wisp = MistWisp(uv, mistDrift);
+            float distRamp = smoothstep(18.0, 88.0, d);
+            float opticalValley = effDensity * wisp * distRamp * valleyStrength * (1.0 - exp(-d * 0.010));
+            float valleyFog = 1.0 - exp(-opticalValley * 1.35);
+            col = lerp(col, valleyCol, valleyFog);
+        }
+
+        // 2. Physically-Based Beer-Lambert Aerial Perspective + Seamless Horizon Melt
+        // Keeps foreground & midground hills rich and vivid while layering distant ranges smoothly into the sky.
+        float dAir = max(0.0, d - 32.0);
+        float expDepth = 1.0 - exp(-dAir * 0.00185);
+        float horizonMelt = smoothstep(0.66, 1.0, t);
+        horizonMelt = horizonMelt * horizonMelt * (3.0 - 2.0 * horizonMelt);
+        float airFog = saturate(1.0 - (1.0 - expDepth * 0.84) * (1.0 - horizonMelt * 0.88));
+        float luma = dot(col, float3(0.299, 0.587, 0.114));
+        col = lerp(col, float3(luma, luma, luma) * 0.96 + farFogCol * 0.05, airFog * 0.22);
+        col = lerp(col, farFogCol, airFog);
+    }
+    else if (s1.z > 0.0)
+    {
+        col = lerp(col, fogColor.rgb, s1.z);
+    }
+    return col;
+}
+";
+
+    private const string CsTerrainSource = CsAtmosphereSource + @"
+Texture2D<float>  heightTex    : register(t0);
+Texture2D<float4> colorTex     : register(t1);
+SamplerState sampPointWrap  : register(s0);
+
+[numthreads(64, 1, 1)]
+void CSTerrain(uint3 tid : SV_DispatchThreadID)
+{
+    uint x = tid.x;
+    if (x >= dstW) return;
+
+    bool haze         = (flags & 1u) != 0;
+    bool clouds       = (flags & 2u) != 0;
+    bool smooth       = (flags & 4u) != 0;
+    bool classicWater = (flags & 8u) != 0;
+    bool modernWater  = (flags & 16u) != 0;
+    bool enhancedFog  = (flags & 128u) != 0;
+    bool volumetric   = (flags & 256u) != 0;
+    float sunPhase = 0.0;
+    bool trackWater   = classicWater || modernWater;
+
+    float logicalX = ((float)x + 0.5) * 192.0 / (float)dstW;
+    float lateral  = logicalX - 95.5;
+    float roll     = SampleRoll(logicalX, smooth);
+
+    float skyColF = skyPhase + 191.5 - logicalX;
+    float3 farFogCol, valleyCol;
+    FogLighting(lateral, skyColF, farFogCol, valleyCol, sunPhase);
 
     int covered = (int)dstH;
     // Pitch and bank can expose rows below the original projection. Keep
@@ -274,12 +343,6 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
     float invH = 214.0 / (float)dstH;
     float scaleY = (float)dstH / 214.0;
     float maxDist = max(1.0, fogAtmoParams.w);
-    float valleyBaseH = fogAtmoParams.x;
-    float valleyFalloff = fogAtmoParams.y;
-    float valleyStrength = fogAtmoParams.z;
-    float eyeValleyArg = max(0.0, (nativeEye - valleyBaseH) * valleyFalloff);
-    float expEyeValley = exp(-eyeValleyArg);
-
     [loop]
     for (uint layer = 0; layer < sliceCount; layer++)
     {
@@ -310,50 +373,7 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
         if (top >= covered) continue;
 
         if (haze)
-        {
-            if (volumetric && s1.w > 0.0)
-            {
-                col = VolumeFog(col, farFogCol, valleyCol, sunPhase, s0.zw, lateral, s1.w, h);
-            }
-            else if (enhancedFog && s1.w > 0.0)
-            {
-                float d = s1.w;
-                float t = saturate(d / maxDist);
-
-                // 1. Volumetric Low-Lying Valley & Mountain Mist (analytical exponential height-fog integral)
-                // Delicate, translucent low-lying mist pooling in valleys & passes while peaks rise crisp above.
-                if (valleyStrength > 0.001)
-                {
-                    float hArg = max(0.0, (h - valleyBaseH) * valleyFalloff);
-                    float dhArg = hArg - eyeValleyArg;
-                    float avgDensity = abs(dhArg) < 0.02
-                        ? expEyeValley * (1.0 - 0.5 * dhArg)
-                        : (expEyeValley - exp(-hArg)) / dhArg;
-                    float basinPool = exp(-hArg * 1.35);
-                    float effDensity = avgDensity * 0.45 + basinPool * 0.55;
-                    float wisp = MistWisp(uv, mistDrift);
-                    float distRamp = smoothstep(18.0, 88.0, d);
-                    float opticalValley = effDensity * wisp * distRamp * valleyStrength * (1.0 - exp(-d * 0.010));
-                    float valleyFog = 1.0 - exp(-opticalValley * 1.35);
-                    col = lerp(col, valleyCol, valleyFog);
-                }
-
-                // 2. Physically-Based Beer-Lambert Aerial Perspective + Seamless Horizon Melt
-                // Keeps foreground & midground hills rich and vivid while layering distant ranges smoothly into the sky.
-                float dAir = max(0.0, d - 32.0);
-                float expDepth = 1.0 - exp(-dAir * 0.00185);
-                float horizonMelt = smoothstep(0.66, 1.0, t);
-                horizonMelt = horizonMelt * horizonMelt * (3.0 - 2.0 * horizonMelt);
-                float airFog = saturate(1.0 - (1.0 - expDepth * 0.84) * (1.0 - horizonMelt * 0.88));
-                float luma = dot(col, float3(0.299, 0.587, 0.114));
-                col = lerp(col, float3(luma, luma, luma) * 0.96 + farFogCol * 0.05, airFog * 0.22);
-                col = lerp(col, farFogCol, airFog);
-            }
-            else if (s1.z > 0.0)
-            {
-                col = lerp(col, fogColor.rgb, s1.z);
-            }
-        }
+            col = ApplyFog(col, farFogCol, valleyCol, sunPhase, lateral, s0, s1, h);
 
         float waterVal = 0.0;
         if (trackWater)
@@ -410,30 +430,34 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
 }
 ";
 
-    private const string CsCompositeSpritesSource = @"
-cbuffer TerrainParams : register(b0)
-{
-    uint   dstW;
-    uint   dstH;
-    uint   sliceCount;
-    uint   flags;
-    float  nativeEye;
-    float  pitch;
-    float  skyBias;
-    float  skyPhase;
-    float4 fogColor;
-    float4 cloudlessSky;
-    float  bankSlope;
-    uint   waterPhase;
-    uint   spriteW;
-    uint   spriteH;
-};
-
+    private const string CsCompositeSpritesSource = CsAtmosphereSource + @"
 Texture2D<float4> spriteTex : register(t0);
+Texture2D<float> spriteDistanceTex : register(t1);
 SamplerState sampSpritePoint : register(s0);
 
-RWTexture2D<float4> outScene : register(u0);
-RWTexture2D<float>  outWater : register(u1);
+// Native and extended terrain use different, nonuniform distance tables.
+float3 FogSprite(float3 color, float distanceZ, float2 uv)
+{
+    uint lo = 0, hi = sliceCount - 1;
+    [loop]
+    while (lo < hi)
+    {
+        uint mid = (lo + hi) >> 1;
+        if (sliceTex.Load(int3(mid, 1, 0)).w < distanceZ) lo = mid + 1;
+        else hi = mid;
+    }
+    float4 s0 = sliceTex.Load(int3(lo, 0, 0));
+    float4 s1 = sliceTex.Load(int3(lo, 1, 0));
+    float logicalX = uv.x * 192.0;
+    float lateral = logicalX - 95.5;
+    float3 farCol, valleyCol;
+    float sun;
+    FogLighting(lateral, skyPhase + 191.5 - logicalX, farCol, valleyCol, sun);
+    // Invert the terrain projection at each row so tall sprites can rise above valley fog.
+    float proj = 214.0 * (1.0 - uv.y) - pitch - SampleRoll(logicalX, (flags & 4u) != 0);
+    float h = nativeEye + (proj - s1.y) / max(0.0001, s1.x);
+    return ApplyFog(color, farCol, valleyCol, sun, lateral, s0, s1, clamp(h, 0.0, 255.0));
+}
 
 [numthreads(16, 16, 1)]
 void CSCompositeSprites(uint3 tid : SV_DispatchThreadID)
@@ -442,6 +466,12 @@ void CSCompositeSprites(uint3 tid : SV_DispatchThreadID)
     float2 uv = float2(((float)tid.x + 0.5) / (float)dstW, ((float)tid.y + 0.5) / (float)dstH);
     float4 spr = spriteTex.SampleLevel(sampSpritePoint, uv, 0);
     if (spr.a <= 0.001) return;
+    if ((flags & 1u) != 0 && sliceCount > 0)
+    {
+        float depth = spriteDistanceTex.SampleLevel(sampSpritePoint, uv, 0) / spr.a;
+        if (depth > 0.0)
+            spr.rgb = FogSprite(spr.rgb / spr.a, depth, uv) * spr.a;
+    }
     float4 bg = outScene[tid.xy];
     // spriteTex is premultiplied alpha (Format32bppPArgb)
     outScene[tid.xy] = float4(spr.rgb + bg.rgb * (1.0 - spr.a), 1.0);
@@ -753,6 +783,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
     private readonly GpuTexture sceneTex = new GpuTexture();
     private readonly GpuTexture cockpitTex = new GpuTexture();
     private readonly GpuTexture overlayTex = new GpuTexture();
+    private readonly GpuTexture spriteDistanceTex = new GpuTexture();
     private readonly GpuTexture spriteLayerTex = new GpuTexture();
 
     // Tier 2 GPU terrain textures & UAVs
@@ -1426,13 +1457,17 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         finally { ctxUnmap(context, slot.Texture, 0); }
     }
 
-    private void UploadFloatRows(GpuTexture slot, float[] row0, float[] row1, int floatCount)
+    private void UploadFloatRows(GpuTexture slot, float[] row0, float[] row1, int floatCount, int rows = 1)
     {
         D3D11_MAPPED_SUBRESOURCE mapped;
         CheckHr(ctxMap(context, slot.Texture, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(FloatTex)");
         try
         {
-            Marshal.Copy(row0, 0, mapped.pData, floatCount);
+            if (rows == 1 || mapped.RowPitch == floatCount * 4)
+                Marshal.Copy(row0, 0, mapped.pData, floatCount * rows);
+            else
+                for (int y = 0; y < rows; y++)
+                    Marshal.Copy(row0, y * floatCount, new IntPtr(mapped.pData.ToInt64() + y * mapped.RowPitch), floatCount);
             if (row1 != null)
                 Marshal.Copy(row1, 0, new IntPtr(mapped.pData.ToInt64() + mapped.RowPitch), floatCount);
         }
@@ -1468,13 +1503,22 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         finally { bitmap.UnlockBits(bits); }
     }
 
+    private void CompositeSprites(bool smoothSprites, uint tgX, uint tgY)
+    {
+        ctxCsSetSrvs(context, 0, 7, new[] { spriteLayerTex.Srv, spriteDistanceTex.Srv, skyTex.Srv,
+            sliceTex.Srv, rollTex.Srv, IntPtr.Zero, mistTex.Srv });
+        ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
+        ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
+        ctxDispatch(context, tgX, tgY, 1);
+    }
+
     internal void RenderGpuTerrain(
         int renderW, int renderH, Rectangle viewRect, int shake,
         float[] sliceRow0, float[] sliceRow1, int sliceCount,
         float[] rollsFloat, float nativeEye, float pitch, float skyBias, float skyPhase, float bankSlope,
         bool haze, bool clouds, bool smooth, bool classicWater, bool modernWater,
         bool waterReflections, bool waterBeforeObjects, int waterPhase,
-        int[] spritePixels, int spriteW, int spriteH,
+        int[] spritePixels, float[] spriteDistance, int spriteW, int spriteH,
         bool enhancedFog = false, float camDirX = 0f, float camDirY = -1f, bool smoothSprites = true,
         bool volumetric = false, PointF mistOffset = default(PointF), uint cameraX = 0, uint cameraY = 0)
     {
@@ -1490,6 +1534,11 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
         bool hasSprites = spritePixels != null && spriteW > 0 && spriteH > 0;
         if (hasSprites) UploadPixels(spriteLayerTex, spritePixels, spriteW, spriteH);
+        if (hasSprites && haze)
+        {
+            EnsureDynamicTexture(spriteDistanceTex, spriteW, spriteH, DXGI_FORMAT_R32_FLOAT);
+            UploadFloatRows(spriteDistanceTex, spriteDistance, null, spriteW, spriteH);
+        }
 
         volumetric = volumetric && haze;
         if (volumetric && mistTex.Srv == IntPtr.Zero) CreateMistTexture();
@@ -1564,10 +1613,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         {
             if (hasSprites)
             {
-                ctxCsSetSrvs(context, 0, 1, new[] { spriteLayerTex.Srv });
-                ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
-                ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
-                ctxDispatch(context, tgX, tgY, 1);
+                CompositeSprites(smoothSprites, tgX, tgY);
             }
             if (waterReflections && (classicWater || modernWater))
             {
@@ -1596,10 +1642,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             {
                 ctxCsSetSrvs(context, 0, 7, NullTerrainSrvs);
                 ctxCsSetUavs(context, 0, 2, new[] { outputTex.Uav, gpuWaterUav.Uav }, IntPtr.Zero);
-                ctxCsSetSrvs(context, 0, 1, new[] { spriteLayerTex.Srv });
-                ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
-                ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
-                ctxDispatch(context, tgX, tgY, 1);
+                CompositeSprites(smoothSprites, tgX, tgY);
             }
         }
 
@@ -1788,6 +1831,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         sceneTex.Dispose();
         cockpitTex.Dispose();
         overlayTex.Dispose();
+        spriteDistanceTex.Dispose();
         spriteLayerTex.Dispose();
         heightTex.Dispose();
         colorTex.Dispose();
