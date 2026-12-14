@@ -10,15 +10,15 @@
 
 ## Screenshots
 
-![Minimal HUD during Oil Tank Holiday, with the flight cues over the valley and both live displays along the bottom](assets/screenshots/oiltank-minimal-hud.jpeg)
+![Minimal HUD during Oil Tank Holiday, with the flight cues over the valley and both live displays along the bottom](assets/screenshots/oiltank-minimal-hud.png)
 
-**Minimal HUD** in *Oil Tank Holiday*. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
+**Minimal HUD** in *Oil Tank Holiday* with Enhanced fog over the river valley. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
 | | |
 | :---: | :---: |
-| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit.png)<br>**Siberian Chill** — 16:9 extended cockpit, alpine valley fog, reflective river, snow & live MFD map | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit.png)<br>**Oil Tank Holiday** — High-altitude flight over volumetric gorge mist, infinite horizon & dam |
-| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit.png)<br>**Oil Tank Holiday** — CD-quality depot sprites, classic-map river water & overhead MFD grid | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit.png)<br>**Mr. Sandman** — Banking through terracotta desert mesas with biome-calibrated warm haze |
-| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama.png)<br>**Unobstructed Panoramic View** — Infinite draw distance & low-lying valley mist pooling in gorges | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine.png)<br>**Options & Modern Engine** — One-click `ENHANCED`/`ORIGINAL` presets, draw distance slider & audio synth |
+| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
+| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit.png)<br>**Oil Tank Holiday** — Approaching the riverside depot below the misty ridgeline | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
+| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine.png)<br>**Options & Modern Engine** — One-click `ENHANCED`/`ORIGINAL` presets, draw distance slider & audio synth |
 
 ## Quick Start
 
