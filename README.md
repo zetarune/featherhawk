@@ -14,6 +14,8 @@
 
 **Minimal HUD** in *Oil Tank Holiday* with **Enhanced fog** and **Smooth Bilinear Terrain** enabled. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
+The gameplay screenshots below use traditional voxel terrain with **Smooth Bilinear Terrain** off and **Enhanced fog** on.
+
 | | |
 | :---: | :---: |
 | ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
