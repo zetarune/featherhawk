@@ -650,6 +650,7 @@ internal sealed class CdWeather
     private readonly sbyte[] windDrift = new sbyte[13];
     private int foregroundWindDrift;
     private bool rain, active;
+    internal bool Precipitating { get { return active; } }
     internal int ProjectionLayers { get; set; }
 
     internal CdWeather(CdWeatherWindow[] windows, byte[] palette, bool water)
@@ -3045,6 +3046,9 @@ internal enum QualityPreset
     Custom
 }
 
+internal enum LightingMode { Original, Enhanced, Cinematic }
+internal enum SunPosition { Mission, Sunrise, Morning, Midday, Sunset, Night }
+
 internal enum DistanceFogMode { Original, Enhanced, Volumetric }
 
 internal sealed class ModernEngineSettings
@@ -3057,6 +3061,8 @@ internal sealed class ModernEngineSettings
     internal bool CdQualityArtwork = true;
     internal const DistanceFogMode DefaultFog = DistanceFogMode.Volumetric;
     internal DistanceFogMode DistanceFog = DefaultFog;
+    internal const LightingMode DefaultLighting = LightingMode.Cinematic;
+    internal LightingMode Lighting = DefaultLighting;
     internal DrawDistanceMode DrawDistance = DrawDistanceMode.Infinite;
     internal bool WidescreenCockpit = true;
     internal bool VSync = true;
@@ -3082,7 +3088,7 @@ internal sealed class ModernEngineSettings
     internal QualityPreset DetectQualityPreset()
     {
         if (DrawDistance == DrawDistanceMode.Default &&
-            DistanceFog == DistanceFogMode.Original &&
+            Lighting == LightingMode.Original && DistanceFog == DistanceFogMode.Original &&
             !SmoothTerrain &&
             !CdQualityArtwork &&
             !WidescreenCockpit &&
@@ -3093,7 +3099,7 @@ internal sealed class ModernEngineSettings
             return QualityPreset.Original;
 
         if (DrawDistance == DrawDistanceMode.Infinite &&
-            DistanceFog == DefaultFog &&
+            Lighting == DefaultLighting && DistanceFog == DefaultFog &&
             !SmoothTerrain &&
             CdQualityArtwork &&
             WidescreenCockpit &&
@@ -3113,6 +3119,7 @@ internal sealed class ModernEngineSettings
         {
             DrawDistance = DrawDistanceMode.Infinite;
             DistanceFog = DefaultFog;
+            Lighting = DefaultLighting;
             SmoothTerrain = false;
             CdQualityArtwork = true;
             WidescreenCockpit = true;
@@ -3126,6 +3133,7 @@ internal sealed class ModernEngineSettings
         {
             // Classic DOS visuals & audio at modern high-res presentation with retro blocky sprites
             DrawDistance = DrawDistanceMode.Default;
+            Lighting = LightingMode.Original;
             DistanceFog = DistanceFogMode.Original;
             SmoothTerrain = false;
             CdQualityArtwork = false;
@@ -3324,6 +3332,7 @@ internal sealed class DirectFlightWindow : Form
         this.missionDebrief = missionDebrief;
         this.demo = demo;
         missionRecord = mission;
+        missionSun = InferMissionSun(mission);
         var options = mission == null ? new CdFlightOptions(null) : source.ReadFlightOptions();
         activeDetailName = options.TerrainDetail;
         uint[] distances;
@@ -3456,6 +3465,7 @@ internal sealed class DirectFlightWindow : Form
     {
         if (cdQualityArtworkOption != null) cdQualityArtworkOption.Checked = sharedSettings.CdQualityArtwork;
         SelectDistanceFog(sharedSettings.DistanceFog);
+        SelectLighting(sharedSettings.Lighting, sunOverride);
         SelectDrawDistance(sharedSettings.DrawDistance);
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = sharedSettings.WidescreenCockpit;
         if (vsyncOption != null) vsyncOption.Checked = sharedSettings.VSync;
@@ -3509,6 +3519,7 @@ internal sealed class DirectFlightWindow : Form
         if (smoothTerrainOption != null) sharedSettings.SmoothTerrain = smoothTerrainOption.Checked;
         if (cdQualityArtworkOption != null) sharedSettings.CdQualityArtwork = cdQualityArtworkOption.Checked;
         sharedSettings.DistanceFog = activeFog;
+        sharedSettings.Lighting = lighting;
         sharedSettings.DrawDistance = activeDrawDistance;
         if (widescreenCockpitOption != null) sharedSettings.WidescreenCockpit = widescreenCockpitOption.Checked;
         if (vsyncOption != null) sharedSettings.VSync = vsyncOption.Checked;
@@ -3531,6 +3542,39 @@ internal sealed class DirectFlightWindow : Form
     }
 
     private DistanceFogMode activeFog = ModernEngineSettings.DefaultFog;
+
+    private LightingMode lighting = ModernEngineSettings.DefaultLighting;
+    private SunPosition sunOverride;
+    private ToolStripMenuItem lightingMenu, sunMenu;
+
+    private void SelectLighting(LightingMode mode, SunPosition position)
+    {
+        lighting = mode;
+        sunOverride = position;
+        if (lightingMenu != null)
+            foreach (ToolStripMenuItem item in lightingMenu.DropDownItems)
+                item.Checked = (LightingMode)item.Tag == mode;
+        if (sunMenu != null)
+            foreach (ToolStripMenuItem item in sunMenu.DropDownItems)
+                item.Checked = (SunPosition)item.Tag == position;
+        refreshScene = true;
+        Invalidate();
+    }
+
+    // The CD identifies night explicitly. Other light angles are estimates from the sky art.
+    private readonly SunPosition missionSun;
+    private static SunPosition InferMissionSun(CdMission missionRecord)
+    {
+        if (missionRecord == null) return SunPosition.Midday;
+        if (missionRecord.Setup.TerrainMode == 1) return SunPosition.Night;
+        switch (missionRecord.SkyFile.ToLowerInvariant())
+        {
+            case "sky4.rle": return SunPosition.Night;
+            case "sky1.rle": return SunPosition.Morning;
+            case "sky3.rle": case "sky6.rle": return SunPosition.Sunset;
+            default: return SunPosition.Midday;
+        }
+    }
 
     private void SelectDistanceFog(DistanceFogMode mode)
     {
@@ -3555,6 +3599,7 @@ internal sealed class DirectFlightWindow : Form
     private void ApplyFlightQualityPreset(bool enhanced)
     {
         if (smoothTerrainOption != null) smoothTerrainOption.Checked = false;
+        SelectLighting(enhanced ? ModernEngineSettings.DefaultLighting : LightingMode.Original, SunPosition.Mission);
         SelectDistanceFog(enhanced ? ModernEngineSettings.DefaultFog : DistanceFogMode.Original);
         if (cdQualityArtworkOption != null) cdQualityArtworkOption.Checked = enhanced;
         if (widescreenCockpitOption != null) widescreenCockpitOption.Checked = enhanced;
@@ -3576,6 +3621,7 @@ internal sealed class DirectFlightWindow : Form
         {
             DrawDistance = activeDrawDistance,
             DistanceFog = activeFog,
+            Lighting = lighting,
             SmoothTerrain = smoothTerrainOption != null && smoothTerrainOption.Checked,
             CdQualityArtwork = cdQualityArtworkOption == null || cdQualityArtworkOption.Checked,
             WidescreenCockpit = widescreenCockpitOption == null || widescreenCockpitOption.Checked,
@@ -3767,6 +3813,22 @@ internal sealed class DirectFlightWindow : Form
         smoothTerrainOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
         cdQualityArtworkOption = new ToolStripMenuItem("CD quality artwork (smooth HD sprites)") { Checked = true, CheckOnClick = true };
         cdQualityArtworkOption.CheckedChanged += (sender, args) => { refreshScene = true; Invalidate(); };
+        lightingMenu = new ToolStripMenuItem("Lighting (GPU)");
+        foreach (LightingMode mode in Enum.GetValues(typeof(LightingMode)))
+        {
+            var item = new ToolStripMenuItem(mode.ToString()) { Tag = mode, Checked = mode == lighting };
+            item.Click += (sender, args) => SelectLighting(mode, sunOverride);
+            lightingMenu.DropDownItems.Add(item);
+        }
+        sunMenu = new ToolStripMenuItem("Sun position (this flight)");
+        foreach (SunPosition pos in Enum.GetValues(typeof(SunPosition)))
+        {
+            string label = pos == SunPosition.Mission ? "Mission (" + missionSun + ")" : pos.ToString();
+            var item = new ToolStripMenuItem(label) { Tag = pos, Checked = pos == sunOverride };
+            item.Click += (sender, args) => SelectLighting(lighting == LightingMode.Original && pos != SunPosition.Mission
+                ? LightingMode.Cinematic : lighting, pos);
+            sunMenu.DropDownItems.Add(item);
+        }
         fogMenu = new ToolStripMenuItem("Distance fog");
         foreach (DistanceFogMode mode in Enum.GetValues(typeof(DistanceFogMode)))
         {
@@ -3830,6 +3892,8 @@ internal sealed class DirectFlightWindow : Form
         menu.DropDownItems.Add(smoothTerrainOption);
         menu.DropDownItems.Add(cdQualityArtworkOption);
         menu.DropDownItems.Add(fogMenu);
+        menu.DropDownItems.Add(lightingMenu);
+        menu.DropDownItems.Add(sunMenu);
         menu.DropDownItems.Add(drawDistanceMenu);
         menu.DropDownItems.Add(widescreenCockpitOption);
         menu.DropDownItems.Add(vsyncOption);
@@ -5767,7 +5831,10 @@ internal sealed class DirectFlightWindow : Form
                     enhancedFog: enhancedFog, camDirX: camDirX, camDirY: camDirY,
                     smoothSprites: CdQualityArtworkEnabled && !(chaseView || crashChaseView),
                     volumetric: activeFog == DistanceFogMode.Volumetric, mistOffset: flight.MistOffset,
-                    cameraX: displayedCamera.xRaw, cameraY: displayedCamera.yRaw);
+                    cameraX: displayedCamera.xRaw, cameraY: displayedCamera.yRaw,
+                    lighting: lighting, sun: sunOverride == SunPosition.Mission ? missionSun : sunOverride,
+                    overcast: flight.Weather != null && flight.Weather.Precipitating,
+                    nightPalette: missionSun == SunPosition.Night);
             }
             else if (bitmap != null && terrain.RenderedPixels != null)
                 d3dPresenter.DrawScene(terrain.RenderedPixels, bitmap.Width, bitmap.Height, rect, displayedShake);

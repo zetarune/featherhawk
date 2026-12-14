@@ -714,6 +714,7 @@ internal sealed class ComancheMenuWindow : Form
             new[] { "Render Resolution", settings.RenderHeightLimit + "p" },
             new[] { "Draw Distance", FormatDrawDistanceLabel() },
             new[] { "Distance Fog", settings.DistanceFog.ToString().ToUpperInvariant() },
+            new[] { "Lighting (GPU)", settings.Lighting.ToString().ToUpperInvariant() },
             new[] { "GPU Voxel Terrain", settings.GpuTerrain ? "ON" : "OFF" },
             new[] { "Smooth Bilinear Terrain", settings.SmoothTerrain ? "ON" : "OFF" },
             new[] { "CD Quality Artwork", settings.CdQualityArtwork ? "ON" : "OFF" },
@@ -746,11 +747,11 @@ internal sealed class ComancheMenuWindow : Form
         var rows = BuildOptionRows();
         drawDistanceSliderRect = Rectangle.Empty;
         int rowTop = py + 15;
-        const int rowStep = 10;
+        const int rowStep = 9;
         for (int i = 0; i < rows.Length; i++)
         {
             int y = rowTop + i * rowStep;
-            if (i == selectedOption) CdDebriefText.DrawHighlightBar(img, px + 1, y - 1, pw - 2, 10);
+            if (i == selectedOption) CdDebriefText.DrawHighlightBar(img, px + 1, y - 1, pw - 2, rowStep);
             AddHit(px + 2, y - 1, pw - 4, rowStep, i);
             font.DrawMenuText(img, px + 10, y, inks['g'], rows[i][0], inks);
             if (!string.IsNullOrEmpty(rows[i][1]))
@@ -758,7 +759,7 @@ internal sealed class ComancheMenuWindow : Form
                 string val = rows[i][1];
                 byte vc = val == "OFF" ? inks['o']
                     : val == "CUSTOM" ? inks['b']
-                    : (val == "Ultra (GPU)" || val == "2160p" || val == "ON" || val == "ALL ON" || val == "SF2 (MELTYSYNTH)" || val == "16:9 EXTENDED" || val == "FAR" || val == "INFINITE" || val == "VOLUMETRIC" || val == "ENHANCED") ? inks['y']
+                    : (val == "Ultra (GPU)" || val == "2160p" || val == "ON" || val == "ALL ON" || val == "SF2 (MELTYSYNTH)" || val == "16:9 EXTENDED" || val == "FAR" || val == "INFINITE" || val == "VOLUMETRIC" || val == "CINEMATIC" || val == "ENHANCED") ? inks['y']
                     : inks['w'];
                 int vw = font.MeasureMenuText(val);
                 font.DrawMenuText(img, px + pw - vw - 10, y, vc, val, inks);
@@ -1178,32 +1179,33 @@ internal sealed class ComancheMenuWindow : Form
                 settings.DrawDistance = (DrawDistanceMode)(((int)settings.DrawDistance + dir + distCount) % distCount);
                 break;
             case 4: settings.DistanceFog = (DistanceFogMode)(((int)settings.DistanceFog + dir + 3) % 3); break;
-            case 5: settings.GpuTerrain = !settings.GpuTerrain; break;
-            case 6: settings.SmoothTerrain = !settings.SmoothTerrain; break;
-            case 7: settings.CdQualityArtwork = !settings.CdQualityArtwork; break;
-            case 8: settings.WidescreenCockpit = !settings.WidescreenCockpit; break;
-            case 9: settings.MinimalHud = !settings.MinimalHud; break;
-            case 10: settings.VSync = !settings.VSync; break;
-            case 11: settings.WaterReflections = !settings.WaterReflections; break;
-            case 12: settings.ModernWater = !settings.ModernWater; break;
-            case 13: settings.HudFpsCounter = !settings.HudFpsCounter; break;
-            case 14:
+            case 5: settings.Lighting = (LightingMode)(((int)settings.Lighting + dir + 3) % 3); break;
+            case 6: settings.GpuTerrain = !settings.GpuTerrain; break;
+            case 7: settings.SmoothTerrain = !settings.SmoothTerrain; break;
+            case 8: settings.CdQualityArtwork = !settings.CdQualityArtwork; break;
+            case 9: settings.WidescreenCockpit = !settings.WidescreenCockpit; break;
+            case 10: settings.MinimalHud = !settings.MinimalHud; break;
+            case 11: settings.VSync = !settings.VSync; break;
+            case 12: settings.WaterReflections = !settings.WaterReflections; break;
+            case 13: settings.ModernWater = !settings.ModernWater; break;
+            case 14: settings.HudFpsCounter = !settings.HudFpsCounter; break;
+            case 15:
                 if (settings.Sound && settings.Music) { settings.Music = false; }
                 else if (settings.Sound) { settings.Sound = false; settings.Music = false; }
                 else { settings.Sound = true; settings.Music = true; }
                 UpdateMenuMusic();
                 break;
-            case 15:
+            case 16:
                 int modeCount = 3;
                 settings.MusicSynth = (MusicSynthMode)(((int)settings.MusicSynth + dir + modeCount) % modeCount);
                 UpdateMenuMusic();
                 break;
-            case 16: settings.SmoothAudio = !settings.SmoothAudio; break;
-            case 17: settings.Controller = !settings.Controller; break;
-            case 18: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
-            case 19: ToggleFullscreen(); break;
-            case 20: ChangeCdPathFromOptions(); return;
-            case 21: GoToScreen(MenuScreen.MainMenu); return;
+            case 17: settings.SmoothAudio = !settings.SmoothAudio; break;
+            case 18: settings.Controller = !settings.Controller; break;
+            case 19: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
+            case 20: ToggleFullscreen(); break;
+            case 21: ChangeCdPathFromOptions(); return;
+            case 22: GoToScreen(MenuScreen.MainMenu); return;
         }
         SaveConfig();
         MarkDirty();

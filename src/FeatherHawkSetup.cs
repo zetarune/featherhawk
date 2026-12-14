@@ -16,6 +16,7 @@ public sealed class ComancheConfig
     public bool? SmoothTerrain { get; set; }
     public bool? CdQualityArtwork { get; set; }
     public bool? EnhancedFog { get; set; } // v1.1 and earlier
+    public string Lighting { get; set; }
     public string DistanceFog { get; set; }
     public string DrawDistance { get; set; }
     public bool? WidescreenCockpit { get; set; }
@@ -147,6 +148,18 @@ public sealed class ComancheConfig
         if (UnlockAllMissions.HasValue) settings.UnlockAllMissions = UnlockAllMissions.Value;
         if (FlightSpeedPercent.HasValue && FlightSpeedPercent >= 50 && FlightSpeedPercent <= 100)
             settings.FlightSpeedPercent = FlightSpeedPercent.Value;
+
+        LightingMode light;
+        if (Enum.TryParse(Lighting, true, out light) && Enum.IsDefined(typeof(LightingMode), light))
+            settings.Lighting = light;
+        else
+        {
+            // Older profiles have no lighting field. Recognise the original preset
+            // after loading all its settings before applying the modern default.
+            settings.Lighting = LightingMode.Original;
+            if (settings.DetectQualityPreset() != QualityPreset.Original)
+                settings.Lighting = ModernEngineSettings.DefaultLighting;
+        }
     }
 
     internal void CaptureFrom(ModernEngineSettings settings, bool fullscreen)
@@ -158,6 +171,7 @@ public sealed class ComancheConfig
         GpuTerrain = settings.GpuTerrain;
         SmoothTerrain = settings.SmoothTerrain;
         CdQualityArtwork = settings.CdQualityArtwork;
+        Lighting = settings.Lighting.ToString();
         DistanceFog = settings.DistanceFog.ToString();
         EnhancedFog = settings.DistanceFog != DistanceFogMode.Original;
         DrawDistance = settings.DrawDistance.ToString();

@@ -55,9 +55,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $notes = @'
-          **Volumetric fog is now the default for the Enhanced quality preset.** Mist drifts with mission wind, settles into valleys and catches the light along exposed ridges.
+          **Enhanced quality now pairs Cinematic lighting with Volumetric fog.** Ridges cast shadows across terrain, world sprites and wind-driven mist. The sun reflects on water.
 
-          ![Oil Tank Holiday with volumetric fog and traditional voxel terrain](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-valley-fog-panorama-voxel-v12.png)
+          ![Sunrise in Oil Tank Holiday with traditional voxel terrain](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-sunrise-v12.png)
+
+          ## Try the new lighting
+          Enable **GPU Voxel Terrain**, **Haze** and **Water Reflections**. Choose **Options → Overall Quality → Enhanced**. To keep other settings, select **Lighting (GPU) → Cinematic** and **Distance Fog → Volumetric** individually.
+
+          Right-click in flight and open **Modern engine → Sun position (this flight)**. Try Sunrise or Sunset in *Oil Tank Holiday*. Mission restores the estimated light angle for that sky and night setting. The sun stays fixed during flight.
+
+          Select **Lighting (GPU) → Original** to keep the baked lighting. Saved lighting choices are preserved. Older profiles without a lighting choice use Cinematic unless they match the Original preset.
 
           ## Choose your fog
           Open **Options → Distance Fog** or right-click during flight and select **Modern engine → Distance fog**.
@@ -72,7 +79,7 @@ jobs:
           1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.
           2. Run `FeatherHawk.exe` and select your original *Comanche: Maximum Overkill* CD folder if prompted. The game data folders `CMOBASE` and `COMANCHE` are required and are not included.
 
-          On upgrade, the old Enhanced setting maps to Volumetric. Original stays Original. You can switch modes at any time.
+          On upgrade, the old Enhanced fog setting maps to Volumetric. Original fog stays Original.
           '@
           $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME)
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
