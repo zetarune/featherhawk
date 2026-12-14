@@ -55,7 +55,7 @@ jobs:
           $notes = @'
           # FeatherHawk __TAG__
 
-          Clean-room native Windows 4K Direct3D 11 Voxel Space engine reimplementation for *Comanche: Maximum Overkill*.
+          Native Windows 4K Direct3D 11 Voxel Space engine reimplementation based on reverse engineering *Comanche: Maximum Overkill*.
 
           > **Note:** Original game CD assets (`CMOBASE` and `COMANCHE`) are not included. Supply your own CD files on first launch.
 

@@ -4,7 +4,7 @@
 
 # FeatherHawk (v1.0)
 
-**FeatherHawk** is an independent, clean-room native Windows engine reimplementation that loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
+**FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
 > **Note:** FeatherHawk contains no copyrighted game assets. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
