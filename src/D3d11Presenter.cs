@@ -139,14 +139,35 @@ float4 SampleSkyAt(float skyColF, float skyRowF, bool clouds)
     return float4(skyTex.SampleLevel(sampSkyLinear, float2(u, v), 0).rgb, 1.0);
 }
 
+// Average the panorama over a broad arc once per ray. Sampling just the two
+// sky texels above each column projected sharp cloud edges down entire hills.
+float3 HorizonLight(float skyCol, bool clouds)
+{
+    if (!clouds) return cloudlessSky.rgb;
+    float3 sum = 0.0;
+    float weight = 0.0;
+    [loop]
+    for (int i = -16; i <= 16; ++i)
+    {
+        float w = 1.0 - (i * i) / 289.0;
+        w *= w;
+        float u = (skyCol + 0.5 + 2.0 * i) / 512.0;
+        // The sky sampler wraps horizontally, including across north.
+        sum += w * (0.65 * skyTex.SampleLevel(sampSkyLinear, float2(u, 145.0 / 150.0), 0).rgb
+                  + 0.35 * skyTex.SampleLevel(sampSkyLinear, float2(u, 133.0 / 150.0), 0).rgb);
+        weight += w;
+    }
+    return sum / weight;
+}
+
 float MistWisp(float2 uv, float drift)
 {
-    // Smooth, organic, tileable multi-wave mist billows (zero high-freq noise, blazing fast!)
-    float2 p1 = uv * 6.2831853 * 6.0 + float2(drift, drift * 0.45);
-    float2 p2 = uv * 6.2831853 * 13.0 - float2(drift * 0.7, -drift * 0.55);
-    float w1 = sin(p1.x + cos(p1.y * 1.1)) * cos(p1.y - sin(p1.x * 0.9));
-    float w2 = sin(p2.x * 1.0 + p2.y * 0.7) * cos(p2.y * 1.0 - p2.x * 0.6);
-    return saturate(0.58 + 0.28 * w1 + 0.16 * w2);
+    // Integer wave counts keep the mist continuous across both map seams.
+    float2 p = uv * 6.2831853;
+    float broad = sin(4.0*p.x + 3.0*p.y + drift + cos(5.0*p.y - drift*0.4))
+                * cos(2.0*p.x - 5.0*p.y + drift*0.45);
+    float fine = sin(13.0*p.x + 9.0*p.y - drift*0.7) * cos(13.0*p.y - 8.0*p.x + drift*0.55);
+    return 0.78 + 0.15*broad + 0.07*fine;
 }
 
 [numthreads(64, 1, 1)]
@@ -167,16 +188,18 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
     float lateral  = logicalX - 95.5;
     float roll     = SampleRoll(logicalX, smooth);
 
-    // Precompute per-column sky-matched horizon fog & directional Mie sun scatter once per column!
+    // Match the distant haze to the sky and the map lighting.
     float skyColF = skyPhase + 191.5 - logicalX;
     float3 farFogCol = fogColor.rgb;
     float3 valleyCol = valleyFogColor.rgb;
     float mistDrift = (float)waterPhase * 0.0022;
     if (haze && enhancedFog)
     {
-        float3 skyH = SampleSkyAt(skyColF, 145.0, clouds).rgb;
-        float3 skyMid = SampleSkyAt(skyColF, 132.0, clouds).rgb;
-        farFogCol = lerp(fogColor.rgb, lerp(skyH, skyMid, 0.30), 0.76);
+        farFogCol = lerp(fogColor.rgb, HorizonLight(skyColF, clouds), 0.76);
+
+        // Scattered light brightens the horizon, but leave dark skies dark.
+        float horizonLight = dot(farFogCol, float3(0.299, 0.587, 0.114));
+        farFogCol = lerp(farFogCol, horizonLight.xxx * 1.35, 0.32);
 
         // Directional ray vector in 2D map space for warm Mie sun in-scattering
         float2 fwd = fogSunRay.zw;
@@ -184,14 +207,15 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
         float2 ray2 = normalize(fwd + right * (lateral * 0.0095));
         float sunDot = saturate(dot(ray2, fogSunRay.xy));
         float sunMie = pow(sunDot, 4.0) * valleyFogColor.w;
-        float farLuma = dot(farFogCol, float3(0.299, 0.587, 0.114));
-        float3 warmGlow = float3(1.0, 0.90, 0.74) * saturate(farLuma * 1.45);
+        float3 warmGlow = float3(1.0, 0.90, 0.74) * saturate(horizonLight * 1.45);
         farFogCol = saturate(farFogCol + warmGlow * sunMie * 0.24);
         valleyCol = saturate(lerp(valleyFogColor.rgb, farFogCol, 0.32) + warmGlow * sunMie * 0.16);
     }
 
     int covered = (int)dstH;
-    float highest = 0.0;
+    // Pitch and bank can expose rows below the original projection. Keep
+    // near samples there instead of stretching the first positive slice.
+    float highest = min(0.0, -roll - pitch);
     float invH = 214.0 / (float)dstH;
     float scaleY = (float)dstH / 214.0;
     float maxDist = max(1.0, fogAtmoParams.w);
@@ -221,7 +245,7 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
             col = colorTex.SampleLevel(sampPointWrap, uv, 0).rgb;
         }
 
-        float proj = clamp(s1.y + (h - nativeEye) * s1.x, 0.0, 255.0);
+        float proj = min(s1.y + (h - nativeEye) * s1.x, 255.0);
         if (!smooth) proj = floor(proj);
         if (proj <= highest) continue;
         highest = proj;
@@ -244,24 +268,24 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
                     float hArg = max(0.0, (h - valleyBaseH) * valleyFalloff);
                     float dhArg = hArg - eyeValleyArg;
                     float avgDensity = abs(dhArg) < 0.02
-                        ? expEyeValley
+                        ? expEyeValley * (1.0 - 0.5 * dhArg)
                         : (expEyeValley - exp(-hArg)) / dhArg;
                     float basinPool = exp(-hArg * 1.35);
                     float effDensity = avgDensity * 0.45 + basinPool * 0.55;
                     float wisp = MistWisp(uv, mistDrift);
                     float distRamp = smoothstep(18.0, 88.0, d);
                     float opticalValley = effDensity * wisp * distRamp * valleyStrength * (1.0 - exp(-d * 0.010));
-                    float valleyFog = min(0.62, saturate(opticalValley * 1.15));
+                    float valleyFog = 1.0 - exp(-opticalValley * 1.35);
                     col = lerp(col, valleyCol, valleyFog);
                 }
 
                 // 2. Physically-Based Beer-Lambert Aerial Perspective + Seamless Horizon Melt
                 // Keeps foreground & midground hills rich and vivid while layering distant ranges smoothly into the sky.
-                float dAir = max(0.0, d - 42.0);
-                float expDepth = 1.0 - exp(-dAir * 0.00145);
+                float dAir = max(0.0, d - 32.0);
+                float expDepth = 1.0 - exp(-dAir * 0.00185);
                 float horizonMelt = smoothstep(0.66, 1.0, t);
                 horizonMelt = horizonMelt * horizonMelt * (3.0 - 2.0 * horizonMelt);
-                float airFog = saturate(1.0 - (1.0 - expDepth * 0.72) * (1.0 - horizonMelt * 0.88));
+                float airFog = saturate(1.0 - (1.0 - expDepth * 0.84) * (1.0 - horizonMelt * 0.88));
                 float luma = dot(col, float3(0.299, 0.587, 0.114));
                 col = lerp(col, float3(luma, luma, luma) * 0.96 + farFogCol * 0.05, airFog * 0.22);
                 col = lerp(col, farFogCol, airFog);
@@ -306,10 +330,10 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
         {
             float skyRowF = ((float)row + 0.5) * invH + 42.0 + skyShift;
             float4 sc = SampleSkyAt(skyColF, skyRowF, clouds);
-            if (haze && enhancedFog && skyRowF > 130.0)
+            if (haze && enhancedFog && skyRowF > 86.0)
             {
-                float hVeil = saturate((skyRowF - 130.0) / 22.0);
-                hVeil = hVeil * hVeil * 0.42;
+                // Terrain converges at row 214 - 137, plus the 42-row sky offset.
+                float hVeil = smoothstep(86.0, 132.0, skyRowF);
                 sc.rgb = lerp(sc.rgb, farFogCol, hVeil);
             }
             outScene[uint2(x, (uint)row)] = sc;
