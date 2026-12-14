@@ -20,6 +20,10 @@ internal sealed partial class ComancheMenuWindow
     {
         if (galleryFiles[0] != null) return;
         for (int i = 0; i < galleryFiles.Length; i++) galleryFiles[i] = new List<string>();
+        // Only the mission color layers are pictures. Height fields share the DTA format.
+        var missions = catalogs.SelectMany(c => c.Missions);
+        var terrain = new HashSet<string>(missions.Select(m => m.ColorFile), StringComparer.OrdinalIgnoreCase);
+        var heights = new HashSet<string>(missions.Select(m => m.HeightFile), StringComparer.OrdinalIgnoreCase);
         foreach (string file in assets.FileNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
             string name = file.ToUpperInvariant();
@@ -34,8 +38,9 @@ internal sealed partial class ComancheMenuWindow
                         reader.BaseStream.Position = 8;
                         int w = reader.ReadUInt16() + 1, h = reader.ReadUInt16() + 1;
                         if (w < 128 || h < 64) continue;
-                        int tab = name.StartsWith("CONSOL") ? 1 : w >= 512 && w == h ? 3 : 0;
-                        galleryFiles[tab].Add(name);
+                        if (terrain.Contains(name)) galleryFiles[3].Add(name);
+                        else if (!heights.Contains(name) && !(w >= 512 && w == h))
+                            galleryFiles[name.StartsWith("CONSOL") ? 1 : 0].Add(name);
                     }
                 }
                 else if (name.EndsWith(".RLE"))
@@ -157,7 +162,10 @@ internal sealed partial class ComancheMenuWindow
             if (image != null)
             {
                 double aspect = galleryTab == 4 && frames > 1 && galleryName != "COMA.RLE" && galleryName != "ZOVE.RLE" ? 0.55 : 1.0;
-                double scale = Math.Min(24, Math.Min(924.0/image.Width, 498.0/(image.Height*aspect)));
+                // One source pixel per 320x240 menu pixel at most. Keep frame sizes
+                // proportional as a sprite rotates, and shrink oversized maps to fit.
+                double fit = Math.Min(924.0/image.Width, 498.0/(image.Height*aspect));
+                double scale = fit < 1 ? fit : Math.Min(3, Math.Floor(fit));
                 int w = Math.Max(1, (int)Math.Round(image.Width*scale));
                 int h = Math.Max(1, (int)Math.Round(image.Height*scale*aspect));
                 g.DrawImage(image, new Rectangle((960-w)/2, 102+(504-h)/2, w, h));

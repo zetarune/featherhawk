@@ -35,7 +35,7 @@ All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only
 
 ## Bonus Gallery
 
-Select **Main Operations Menu → Bonus Gallery** to explore the original art on your CD. Browse **Artwork**, **Cockpit**, **Skies**, **Terrain** and **Sprites**. In **Sprites**, step through individual frames to see how the artists drew the same aircraft from different angles.
+Select **Main Operations Menu → Bonus Gallery** to explore the original art on your CD. Browse **Artwork**, **Cockpit**, **Skies**, **Terrain** and **Sprites**. The Terrain tab shows only the color maps used by missions. In **Sprites**, step through individual frames to see how the artists drew the same aircraft from different angles.
 
 <p align="center">
   <img src="assets/screenshots/bonus-gallery-v13.png" alt="Bonus Gallery showing frame 8 of 51 from the LH67.RLE helicopter sprite sheet" width="640">
@@ -51,8 +51,6 @@ Click the tabs and on-screen controls, or use the keyboard.
 | `Esc` | Return to the main menu |
 
 ## Quick Start
-
-**Spatial Audio and Bonus Gallery** are available in the [current build on main](release/FeatherHawk.exe). The v1.3.0 ZIP predates these additions.
 
 1. [Download FeatherHawk for Windows](https://github.com/zetarune/featherhawk/releases/latest), extract the ZIP and run **`FeatherHawk.exe`**. If you cloned the repository, run it from **`release/`**.
 2. On first launch (if not auto-detected), select or drag-and-drop your original CD data folder (containing `CMOBASE` and `COMANCHE`).
