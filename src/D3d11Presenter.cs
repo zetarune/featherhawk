@@ -109,6 +109,7 @@ cbuffer TerrainParams : register(b0)
     float4 fogSunRay;      // xy = map sunDir2D, zw = camFwd2D
     float4 mistParams;     // xy = wind offset in UV, zw = camera UV
     float4 solar;          // tangent of elevation, warmth, direct strength, night exposure
+    float4 weather;        // xy = cloud drift, z = precipitation, w = extra extinction
 };
 
 // The calibrated projection has 100 horizontal focal columns and 75 rows
@@ -121,7 +122,21 @@ float3 SunColor()
     return lerp(float3(1.04, 1.01, 0.96), float3(1.28, 0.81, 0.46), solar.y);
 }
 
-float3 SkySun(float3 sky, float lateral, float row)
+Texture2D<float4> mistTex      : register(t6); // shadow ceiling, ground, periodic noise
+SamplerState sampLinearWrap : register(s1);
+
+// Trace toward a moving cloud layer in map coordinates. The noise repeats
+// over the map seam and uses the same wind as the low-lying mist.
+float CloudShade(float2 uv, float altitude)
+{
+    if ((flags & 1026u) != 1026u) return 0;
+    float2 cloud = uv + fogSunRay.xy * ((150.0 - altitude)*heightScale/(1024.0*solar.x)) - weather.xy;
+    float broad = mistTex.SampleLevel(sampLinearWrap, cloud, 0).b;
+    float detail = mistTex.SampleLevel(sampLinearWrap, cloud*3.0 + float2(0.12,0.54), 0).b;
+    return smoothstep(0.41, 0.71, broad*0.82 + detail*0.18 + weather.z*0.18);
+}
+
+float3 SkySun(float3 sky, float lateral, float row, float shade)
 {
     if (solar.z == 0.0) return sky * solar.w * lerp(float3(0.56,0.73,1.0), 1.0, solar.w);
     float2 fwd = fogSunRay.zw;
@@ -136,8 +151,9 @@ float3 SkySun(float3 sky, float lateral, float row)
     float disc = 1.0 - smoothstep(0.00465 - aa, 0.00465 + aa, angle);
     float halo = 0.46 * exp(-angle * 32.0) + 0.22 * exp(-angle * 5.0);
     // Roll off bright clouds so the disc remains distinct from the aureole.
-    float3 glow = sky + solar.z * SunColor() * halo * (1.0 - 0.52 * sky);
-    return saturate(lerp(glow, float3(1.0,1.0,0.94), solar.z * disc));
+    float beam = solar.z * (1.0 - 0.78 * shade);
+    float3 glow = sky + beam * SunColor() * halo * (1.0 - 0.52 * sky);
+    return saturate(lerp(glow, float3(1.0,1.0,0.94), beam * disc));
 }
 ";
 
@@ -175,14 +191,13 @@ void CSSunMap(uint3 tid : SV_DispatchThreadID)
 
     private const string CsAtmosphereSource = CsLightingParams + @"
 Texture2D<float4> lightTex : register(t7);
+Texture2D<float> objectShadowTex : register(t8);
 
 Texture2D<float4> skyTex       : register(t2);
 Texture2D<float4> sliceTex     : register(t3); // row 0 = (uC, vC, du, dv), row 1 = (slopeRow, biasRow, fogAmt, distanceCells)
 Texture2D<float>  rollTex      : register(t4); // 192x1 signed roll rows
-Texture2D<float4> mistTex      : register(t6); // shadow ceiling, ground, periodic noise
 Texture2D<float>  waterMaskTex : register(t5); // 1024x1024: 0=land, ~0.5=modernWater, 1.0=classicWater
 
-SamplerState sampLinearWrap : register(s1);
 SamplerState sampSkyLinear  : register(s2); // wrap-U, clamp-V
 
 RWTexture2D<float4> outScene : register(u0);
@@ -236,6 +251,11 @@ float3 LightSurface(float3 color, float2 uv, float altitude, bool sprite)
     if (solar.z == 0.0) return color * solar.w * lerp(float3(0.66,0.79,1.0), 1.0, solar.w);
     float4 light = lightTex.SampleLevel(sampLinearWrap, uv, 0);
     float visibility = sprite ? SunVisibility(light, altitude) : light.a;
+    if ((flags & 1024u) != 0)
+    {
+        visibility *= 1.0 - 0.58 * CloudShade(uv, altitude);
+        if (!sprite) visibility *= 1.0 - objectShadowTex.SampleLevel(sampLinearWrap, uv, 0);
+    }
     // Limit local contrast to preserve the directional shading baked into the CD colours.
     float diffuse = sprite ? 1.0 : 1.0 + (light.b - solar.x * rsqrt(1.0 + solar.x * solar.x)) * 0.28;
     float3 ambient = lerp(float3(0.66,0.74,0.85), float3(0.51,0.56,0.73), solar.y);
@@ -263,11 +283,16 @@ float3 VolumeFog(float3 surface, float3 horizon, float3 mist, float sun, float2 
     float reach = min(len, 540.0);
     float fraction = reach / max(len, 0.001);
     float2 wind = mistParams.xy + float2(0.000024, -0.000009) * waterPhase;
+    // Interpolate broad cloud lighting along the ray instead of two extra
+    // texture reads at every integration step.
+    float cloudNear = CloudShade(mistParams.zw, nativeEye);
+    float cloudMid = CloudShade(mistParams.zw + delta*(0.5*fraction), lerp(nativeEye, groundH, 0.5*fraction));
+    float cloudFar = CloudShade(mistParams.zw + delta*fraction, lerp(nativeEye, groundH, fraction));
     float trans = 1.0;
     float3 scatter = 0.0;
     float depthScale = fogAtmoParams.y;
     float base = fogAtmoParams.x;
-    float strength = fogAtmoParams.z;
+    float strength = fogAtmoParams.z * (1.0 + weather.z * 0.42);
     float3 cool = mist * float3(0.61, 0.70, 0.84);
     float3 lit = saturate(mist * (1.01 + float3(0.27, 0.18, 0.07) * sun));
     if ((flags & 1024u) != 0)
@@ -290,7 +315,10 @@ float3 VolumeFog(float3 surface, float3 horizon, float3 mist, float sun, float2 
         if ((flags & 1024u) != 0)
         {
             float4 shadow = lightTex.SampleLevel(sampLinearWrap, pos, 0);
-            light = lerp(0.45, SunVisibility(shadow, altitude), solar.z);
+            float f = (j + 0.5) * (2.0 / steps);
+            float shade = f < 1.0 ? lerp(cloudNear, cloudMid, f) : lerp(cloudMid, cloudFar, f - 1.0);
+            float direct = SunVisibility(shadow, altitude) * (1.0 - 0.65 * shade);
+            light = lerp(0.45, direct, solar.z);
         }
         float bank = exp(-max(0.0, level * 0.85 + (0.50 - noise) * 3.0));
         float pool = exp(-max(0.0, clearance) * 0.72) * exp(-max(0.0, level) * 0.32);
@@ -403,6 +431,11 @@ float3 ApplyFog(float3 col, float3 farFogCol, float3 valleyCol, float sunPhase,
     {
         col = lerp(col, farFogCol, s1.z);
     }
+    if (weather.w > 0.0)
+    {
+        float veil = 1.0 - exp(-weather.w * max(0, s1.w - 12.0));
+        col = lerp(col, farFogCol, veil);
+    }
     return col;
 }
 ";
@@ -507,6 +540,7 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
     if (covered > 0)
     {
         float skyShift = roll + skyBias;
+        float sunShade = CloudShade(mistParams.zw, nativeEye);
         float3 skyMist = farFogCol, upperMist = farFogCol;
         if (volumetric)
         {
@@ -524,7 +558,7 @@ void CSTerrain(uint3 tid : SV_DispatchThreadID)
             float skyRowF = ((float)row + 0.5) * invH + 42.0 + skyShift;
             float4 sc = SampleSkyAt(skyColF, skyRowF, clouds);
             if ((flags & 512u) != 0)
-                sc.rgb = SkySun(sc.rgb, lateral, ((float)row + 0.5) * invH + pitch + roll);
+                sc.rgb = SkySun(sc.rgb, lateral, ((float)row + 0.5) * invH + pitch + roll, sunShade);
             if (haze && enhancedFog && skyRowF > 86.0)
             {
                 // Terrain converges at row 214 - 137, plus the 42-row sky offset.
@@ -604,7 +638,6 @@ Texture2D<float4> skyTex     : register(t2);
 Texture2D<float>  rollTex    : register(t3);
 
 SamplerState sampPointWrap  : register(s0);
-SamplerState sampLinearWrap : register(s1);
 SamplerState sampSkyLinear  : register(s2);
 
 RWTexture2D<float4> outFinal : register(u0);
@@ -665,6 +698,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
     float jitter = (float)(h & 3u);
     float sourceRow = 2.0 * lineLogical - rowLogical - jitter;
 
+    float sunShade = CloudShade(mistParams.zw, nativeEye);
     float3 refl;
     if (sourceRow < 0.0)
     {
@@ -672,7 +706,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         float skyRowF = max(0.0, sourceRow + 42.0 + skyBias + roll);
         refl = SampleSkyAt(skyColF, skyRowF, clouds).rgb;
         if ((flags & 512u) != 0)
-            refl = SkySun(refl, logicalX - 95.5, sourceRow + pitch + roll);
+            refl = SkySun(refl, logicalX - 95.5, sourceRow + pitch + roll, sunShade);
     }
     else
     {
@@ -690,7 +724,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         float2 offset = float2(length(ray.xy - light.xy), ray.z - light.z);
         float glitter = exp(-dot(offset * offset, float2(460.0, 48.0)));
         float sparkle = (float)((h >> 4) & 255u) / 255.0;
-        refl += SunColor() * solar.z * glitter * smoothstep(0.52, 0.96, refl.r) * sparkle;
+        refl += SunColor() * solar.z * (1.0 - 0.78 * sunShade) * glitter * smoothstep(0.52, 0.96, refl.r) * sparkle;
     }
     outFinal[tid.xy] = float4(lerp(baseCol.rgb, refl, 0.5 * wm), 1.0);
 }
@@ -815,6 +849,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         public float SunDirX, SunDirY, CamDirX, CamDirY;
         public float MistX, MistY, EyeU, EyeV;
         public float SunSlope, Warmth, DirectLight, NightExposure;
+        public float DriftU, DriftV, Storm, Extinction;
     }
 
     // COM delegates
@@ -890,6 +925,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
     private IntPtr device, context, swapChain, backBufferRtv;
     private IntPtr vertexShader, psLinear, psSharpBilinear;
+    private readonly GpuTexture objectShadowTex = new GpuTexture();
     private readonly GpuTexture sunMapTex = new GpuTexture();
     private SunPosition cachedSun;
     private IntPtr csSunMap, csTerrain, csCompositeSprites, csWaterReflections;
@@ -957,7 +993,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
     private ClearRtvFn ctxClearRtv;
 
     private static readonly float[] ClearBlack = { 0f, 0f, 0f, 1f };
-    private static readonly IntPtr[] NullTerrainSrvs = new IntPtr[8];
+    private static readonly IntPtr[] NullTerrainSrvs = new IntPtr[9];
     private static readonly IntPtr[] NullUavs2 = new IntPtr[2];
 
     internal IntPtr DevicePtr { get { return device; } }
@@ -1626,11 +1662,34 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
     private void CompositeSprites(bool smoothSprites, uint tgX, uint tgY)
     {
-        ctxCsSetSrvs(context, 0, 8, new[] { spriteLayerTex.Srv, spriteDistanceTex.Srv, skyTex.Srv,
-            sliceTex.Srv, rollTex.Srv, IntPtr.Zero, mistTex.Srv, sunMapTex.Srv });
+        ctxCsSetSrvs(context, 0, 9, new[] { spriteLayerTex.Srv, spriteDistanceTex.Srv, skyTex.Srv,
+            sliceTex.Srv, rollTex.Srv, IntPtr.Zero, mistTex.Srv, sunMapTex.Srv, objectShadowTex.Srv });
         ctxCsSetSamplers(context, 0, 1, new[] { smoothSprites ? samplerLinear : samplerPoint });
         ctxCsSetShader(context, csCompositeSprites, IntPtr.Zero, 0);
         ctxDispatch(context, tgX, tgY, 1);
+    }
+
+    internal PointF SunDirection { get { return new PointF(gpuSunX, gpuSunY); } }
+
+    internal static float SunSlope(SunPosition sun)
+    {
+        float degrees = sun == SunPosition.Sunrise ? 6f : sun == SunPosition.Sunset ? 9f :
+            sun == SunPosition.Morning ? 17f : 38f;
+        return (float)Math.Tan(degrees * Math.PI / 180.0);
+    }
+
+    private void UploadShadowMask(byte[] mask)
+    {
+        EnsureDynamicTexture(objectShadowTex, 1024, 1024, DXGI_FORMAT_R8_UNORM);
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CheckHr(ctxMap(context, objectShadowTex.Texture, 0, D3D11_MAP_WRITE_DISCARD, 0, out mapped), "Map(Shadows)");
+        try
+        {
+            if (mapped.RowPitch == 1024) Marshal.Copy(mask, 0, mapped.pData, mask.Length);
+            else for (int y = 0; y < 1024; y++)
+                Marshal.Copy(mask, y * 1024, IntPtr.Add(mapped.pData, y * (int)mapped.RowPitch), 1024);
+        }
+        finally { ctxUnmap(context, objectShadowTex.Texture, 0); }
     }
 
     internal void RenderGpuTerrain(
@@ -1643,7 +1702,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         bool enhancedFog = false, float camDirX = 0f, float camDirY = -1f, bool smoothSprites = true,
         bool volumetric = false, PointF mistOffset = default(PointF), uint cameraX = 0, uint cameraY = 0,
         LightingMode lighting = LightingMode.Original, SunPosition sun = SunPosition.Midday,
-        bool overcast = false, bool nightPalette = false)
+        byte[] objectShadows = null, float storm = 0f, bool snow = false, bool nightPalette = false)
     {
         if (!HasUploadedTerrain || renderW <= 0 || renderH <= 0) return;
 
@@ -1666,7 +1725,9 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         }
 
         volumetric = volumetric && haze;
-        if (volumetric && mistTex.Srv == IntPtr.Zero) CreateMistTexture();
+        bool cinematic = lighting == LightingMode.Cinematic;
+        if ((volumetric || (cinematic && clouds && !night)) && mistTex.Srv == IntPtr.Zero) CreateMistTexture();
+        if (cinematic && !night && objectShadows != null) UploadShadowMask(objectShadows);
         uint flags = (haze ? 1u : 0u) | (clouds ? 2u : 0u) | (smooth ? 4u : 0u) |
             (classicWater ? 8u : 0u) | (modernWater ? 16u : 0u) | (waterBeforeObjects ? 0u : 32u) |
             (enhancedFog || volumetric ? 128u : 0u) | (volumetric ? 256u : 0u);
@@ -1674,11 +1735,9 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         float maxDist = sliceCount > 0 ? Math.Max(1f, sliceRow1[(sliceCount - 1) * 4 + 3]) : 255f;
 
         // Only the selected elevation and terrain affect the cached shadow field.
-        float degrees = sun == SunPosition.Sunrise ? 6f : sun == SunPosition.Sunset ? 9f :
-            sun == SunPosition.Morning ? 17f : 38f;
         float warmth = sun == SunPosition.Sunrise ? 0.72f : sun == SunPosition.Sunset ? 1f :
             sun == SunPosition.Morning ? 0.42f : 0f;
-        float strength = night ? 0f : overcast ? 0.32f : 1f;
+        float strength = night ? 0f : 1f - 0.68f * storm;
         if (lit) flags |= 512u;
         if (lighting == LightingMode.Cinematic && !night) flags |= 1024u;
         var cb = new TerrainConstants
@@ -1710,7 +1769,11 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             ValleyFogR = gpuValleyR,
             ValleyFogG = gpuValleyG,
             ValleyFogB = gpuValleyB,
-            SunSlope = (float)Math.Tan(degrees * Math.PI / 180.0),
+            SunSlope = SunSlope(sun),
+            DriftU = mistOffset.X + waterPhase * 0.00012f,
+            DriftV = mistOffset.Y - waterPhase * 0.000045f,
+            Storm = cinematic ? storm : 0f,
+            Extinction = cinematic ? storm * (snow ? 0.0022f : 0.0015f) : 0f,
             Warmth = warmth,
             DirectLight = strength,
             NightExposure = lit && night && !nightPalette ? 0.32f : 1f,
@@ -1747,7 +1810,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             cachedSun = sun;
         }
         ctxCsSetSamplers(context, 0, 3, new[] { samplerPointWrap, samplerLinearWrap, samplerSkyLinear });
-        ctxCsSetSrvs(context, 0, 8, new[] { heightTex.Srv, colorTex.Srv, skyTex.Srv, sliceTex.Srv, rollTex.Srv, waterMaskTex.Srv, mistTex.Srv, sunMapTex.Srv });
+        ctxCsSetSrvs(context, 0, 9, new[] { heightTex.Srv, colorTex.Srv, skyTex.Srv, sliceTex.Srv, rollTex.Srv, waterMaskTex.Srv, mistTex.Srv, sunMapTex.Srv, objectShadowTex.Srv });
         ctxCsSetUavs(context, 0, 2, new[] { gpuSceneUav.Uav, gpuWaterUav.Uav }, IntPtr.Zero);
         ctxCsSetShader(context, csTerrain, IntPtr.Zero, 0);
         ctxDispatch(context, (uint)((renderW + 63) / 64), 1, 1);
@@ -1787,7 +1850,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
             }
             if (hasSprites)
             {
-                ctxCsSetSrvs(context, 0, 8, NullTerrainSrvs);
+                ctxCsSetSrvs(context, 0, 9, NullTerrainSrvs);
                 ctxCsSetUavs(context, 0, 2, new[] { outputTex.Uav, gpuWaterUav.Uav }, IntPtr.Zero);
                 CompositeSprites(smoothSprites, tgX, tgY);
             }
@@ -1795,7 +1858,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
 
         // Unbind CS UAVs/SRVs so outputTex.Srv can be sampled by PS
         ctxCsSetUavs(context, 0, 2, NullUavs2, IntPtr.Zero);
-        ctxCsSetSrvs(context, 0, 8, NullTerrainSrvs);
+        ctxCsSetSrvs(context, 0, 9, NullTerrainSrvs);
         lastGpuRenderedTarget = outputTex;
 
         // Draw outputTex to backbuffer
@@ -2003,6 +2066,7 @@ void CSWaterReflections(uint3 tid : SV_DispatchThreadID)
         SafeRelease(ref psSharpBilinear);
         SafeRelease(ref psLinear);
         SafeRelease(ref vertexShader);
+        objectShadowTex.Dispose();
         sunMapTex.Dispose();
         SafeRelease(ref csSunMap);
         SafeRelease(ref csTerrain);

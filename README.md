@@ -2,17 +2,19 @@
   <img src="assets/featherhawk-logo.png" alt="FEATHERHAWK — Modern Comanche" width="760">
 </p>
 
-# FeatherHawk (v1.2)
+# FeatherHawk (v1.3)
 
 **FeatherHawk** is an independent native Windows engine reimplementation based on reverse engineering the original DOS game. It loads original *Comanche: Maximum Overkill* CD data files directly from disk and runs them at native widescreen 4K with Direct3D 11 GPU Voxel Space rendering, modern 48 kHz SoundFont/OPL3 audio, and an authentic continuous single-window menu experience.
 
 > **Note:** The original game data is not bundled. You must supply your own original *Comanche: Maximum Overkill* CD data files (`CMOBASE` and `COMANCHE`).
 
-**New in v1.2** — The **Enhanced** quality preset pairs **Cinematic lighting** with **Volumetric fog**. Ridges cast shadows across the terrain, world sprites and drifting mist. The sun reflects on water. For the v1.1 look, choose **Original** lighting and **Enhanced** distance fog.
+**New in v1.3** — Aircraft and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Distant objects use filtered versions of the original CD sprites to reduce shimmer.
+
+Choose **Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled. Try *Oil Tank Holiday* at sunset to see the long shadows, or *Siberian Chill* for snowfall.
 
 ## Screenshots
 
-![Sunset in Oil Tank Holiday with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-cinematic-v12.png)
+![Sunset in Oil Tank Holiday with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-cinematic-v13.png)
 
 **Oil Tank Holiday at sunset** with **Minimal HUD**, **Cinematic lighting**, **Volumetric fog** and **Smooth Bilinear Terrain**. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
@@ -20,10 +22,10 @@ All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only
 
 | | |
 | :---: | :---: |
-| ![Sunrise over Oil Tank Holiday](assets/screenshots/oiltank-sunrise-cinematic-v12.png)<br>**Sunrise** — Morning mist along the river in *Oil Tank Holiday* | ![Sun reflected on the river at sunset](assets/screenshots/oiltank-sunset-water-cinematic-v12.png)<br>**Sunset** — Reflected sunlight on the river in *Oil Tank Holiday* |
-| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v12.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-cinematic-v12.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
-| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit-voxel-cinematic-v12.png)<br>**Oil Tank Holiday** — Approaching the depot in the evening haze | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-cinematic-v12.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
-| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-cinematic-v12.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v12.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
+| ![Oil tanks casting long shadows at sunset](assets/screenshots/oiltank-depot-shadows-voxel-cinematic-v13.png)<br>**Oil Tank Holiday** — Long shadows across the depot at sunset | ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v13.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit |
+| ![Sunrise over Oil Tank Holiday](assets/screenshots/oiltank-sunrise-cinematic-v13.png)<br>**Sunrise** — Morning mist along the river in *Oil Tank Holiday* | ![Sun reflected on the river at sunset](assets/screenshots/oiltank-sunset-water-cinematic-v13.png)<br>**Sunset** — Reflected sunlight on the river in *Oil Tank Holiday* |
+| ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-cinematic-v13.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-cinematic-v13.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
+| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-cinematic-v13.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v13.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
 
 ## Quick Start
 
@@ -41,6 +43,8 @@ All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only
 - **Minimal HUD** keeps the compass, flight cues and both live cockpit displays visible while opening up the forward view. Toggle it with `Shift+H`, in Options or from the in-flight right-click menu.
 - **Bilinear terrain smoothing** blends the height and color of neighboring terrain cells for smoother slopes and ridgelines. Enable **Smooth Bilinear Terrain** in Options with GPU Voxel Terrain active. Both quality presets leave it off by default.
 - **Volumetric fog** is the default for the Enhanced quality preset. It follows the terrain and mission wind. Low mist gathers in valleys, with cooler shadows behind ridges and brighter haze toward the sun. Select **Distance Fog → Volumetric** in Options or the in-flight **Modern engine** menu with GPU Voxel Terrain and Haze enabled.
+- **Object shadows** follow the sun and terrain in Cinematic lighting. The renderer uses the original sprite silhouettes to approximate the shadows of scenery, vehicles and your helicopter. Higher aircraft cast softer shadows.
+- **Weather** affects sunlight, mist and visibility. The cloud shadows use a moving pattern independent of the painted CD sky. In Cinematic lighting, rain and snow thicken the haze over about three seconds. It clears over about five seconds. The original mission controls precipitation timing.
 - **Solar lighting** uses **Cinematic** by default with Enhanced quality. Enable GPU Voxel Terrain to see it. In flight, right-click and open **Modern engine → Sun position (this flight)** to compare Sunrise, Morning, Midday, Sunset and Night. Choose Mission to restore the automatic setting. The renderer estimates the light direction from the terrain artwork and the elevation from the mission sky and night setting. The sun stays fixed during flight. Changing the sun position preserves the mission's original palette.
 - **Enhanced fog** blends distant ridges into the sky and adds drifting mist to valleys. This is the previous default from v1.1.
 - **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
@@ -110,8 +114,8 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 | --- | --- | --- |
 | **Draw Distance** | `DEFAULT` (classic range) | `INFINITE` (horizon range) |
 | **Distance Fog** | `ORIGINAL` (classic haze) | `VOLUMETRIC` (wind-driven valley mist) |
-| **Lighting (GPU)** | `ORIGINAL` (baked lighting) | `CINEMATIC` (sun, terrain shadows, lit mist and water highlights) |
-| **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (1080p bilinear; crisp chase heli) |
+| **Lighting (GPU)** | `ORIGINAL` (baked lighting) | `CINEMATIC` (sun, object and terrain shadows, moving cloud shade and lit mist) |
+| **CD Quality Artwork** | `OFF` (retro `640×360` blocky sprites) | `ON` (filtered sprites up to 1080p) |
 | **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
 | **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
 | **Smooth Bilinear Terrain** | `OFF` (crisp voxels) | `OFF` (crisp voxels) |
@@ -128,11 +132,11 @@ Available in **Options & Modern Engine** and **Right-click → Modern engine** (
 | **Render Resolution** | `2160p` | Caps internal 3D render height (`720p`, `1080p`, `1440p`, or native `2160p` 4K). |
 | **Draw Distance** | `INFINITE` | 3-stop slider controlling terrain draw range: `DEFAULT` (1.0× classic DOS / 640 GPU slices), `FAR` (2.5× / 960 slices), or `INFINITE` (5.5× / 1,280 slices to the distant horizon). |
 | **Distance Fog** | `VOLUMETRIC` | Choose `ORIGINAL` for classic haze, `ENHANCED` for sky-matched distance fog, or `VOLUMETRIC` for wind-driven mist with terrain shadows. Volumetric requires GPU Voxel Terrain and works with either terrain smoothing setting. |
-| **Lighting (GPU)** | `CINEMATIC` | `ORIGINAL` preserves the existing rendering. `ENHANCED` adds a visible sun and terrain-cast shadows on the ground and world sprites. `CINEMATIC` also lights volumetric mist and adds highlights to water reflections. Enable Haze, Volumetric fog and Water Reflections for the full effect. |
+| **Lighting (GPU)** | `CINEMATIC` | `ORIGINAL` preserves the existing rendering. `ENHANCED` adds a visible sun and terrain-cast shadows on the ground and world sprites. `CINEMATIC` also adds object shadows, moving cloud shade, weather effects, lit mist and water highlights. Enable Clouds, Haze, Volumetric fog and Water Reflections for the full effect. |
 | **GPU Presentation (Direct3D 11)** | `ON` | Uses Direct3D 11 hardware swapchain presentation with sharp-bilinear/integer cockpit scaling. Turning OFF falls back to WinForms GDI+ software blitting (in-flight menu only). |
 | **GPU Voxel Terrain (Direct3D 11)** | `ON` | Runs the Voxel Space raycaster, fog, sprite composite, and water reflections on the GPU via HLSL compute shaders (`cs_5_0`). Turning OFF falls back to the CPU software renderer. |
 | **Smooth Bilinear Terrain** | `OFF` | Applies bilinear height & color filtering across terrain cells to soften blocky voxel steps (kept OFF by default to preserve the crisp classic voxel look). |
-| **CD Quality Artwork** | `ON` | `ON`: rasterizes original un-decimated CD sprites at `1920×1080` with 2×2 bilinear smoothing (the close-up chase helicopter `LH67`/`SPIN` always stays crisp nearest-neighbor to avoid blurred edges). `OFF`: renders un-decimated CD sprites with crisp nearest-neighbor cutouts onto a `640×360` retro layer (exact integer multiple of 720p/1080p/1440p/2160p) for a blocky DOS feel that harmonizes with the voxels without the original `192×214` crushing. |
+| **CD Quality Artwork** | `ON` | Uses a sprite layer up to `1920×1080`. Alpha-aware mipmaps preserve transparent edges on distant objects, and finer horizontal placement smooths movement. Choose `OFF` for nearest-neighbor sprites up to `640×360`. This setting is independent of terrain smoothing. |
 | **Widescreen Cockpit** | `16:9 EXTENDED` | `16:9 EXTENDED` composites seamless pixel-matched side wings (`release/widescreen/consol1_wings.png`–`consol5_wings.png`) around your untouched 4:3 CD cockpit art across all views. `4:3 CLASSIC` shows only the original unstretched 4:3 CD cockpit. |
 | **Minimal HUD** | `OFF` | Hides the forward cockpit, places speed and FPS on either side of the compass and keeps flight cues near the sight. Both live displays, ammo, gauges, countermeasures and warnings sit along the bottom. Toggle in flight with `Shift+H` or right-click and select **Minimal HUD**. |
 | **VSync** | `ON` | Synchronizes Direct3D 11 frame presentation to monitor refresh rate to eliminate screen tearing. Turn OFF for uncapped framerate benchmarking. |
@@ -157,7 +161,7 @@ Right-clicking anywhere during flight also exposes the original Comanche simulat
 | | **Alternate CD keyboard** | Switches to the original game's alternate keyboard layout (`B`/`W`/`R`/`T`/`C`/`F` weapons, `A` cut collective, `S`/`G` tactical zoom). |
 | | **Rotor mixed with cyclic** | Automatically adds mild rotor/pedal yaw coordination when banking with the cyclic stick. |
 | | **Stealth mode** | Enables stealth avionics profile (reduces enemy radar detection range as in original Comanche options). |
-| **Environment** | **Clouds** | Toggles the scrolling panoramic CD sky cloud layer (`OFF` renders a clear cloudless sky). |
+| **Environment** | **Clouds** | Toggles the panoramic CD clouds and, in Cinematic lighting, moving cloud shadows. Turning it off leaves mission precipitation active. |
 | | **Haze** | Master toggle for distance fog/haze (`OFF` disables all three fog modes). |
 | | **Water reflections** | Master toggle for water reflections on both classic `W` water maps and modern classic-map water. |
 

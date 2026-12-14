@@ -261,6 +261,85 @@ internal sealed class Terrain
     // The terrain format has at most 250 slices, including the sky sentinel.
     private byte[] terrainDepth;
     private long[] spriteDepth;
+    private readonly Dictionary<CdSpriteFrame, SpriteMip> spriteMips = new Dictionary<CdSpriteFrame, SpriteMip>();
+
+    // Column-major like the CD. Average coverage and premultiplied colour together
+    // so transparent palette entries never bleed black into distant silhouettes.
+    private sealed class SpriteMip
+    {
+        internal readonly int W, H;
+        internal readonly int[] Pixels;
+        internal SpriteMip Smaller;
+
+        internal SpriteMip(int w, int h)
+        {
+            W = w; H = h;
+            Pixels = new int[w * h];
+        }
+
+        private float Coverage(int x, int y)
+        {
+            return (uint)x < (uint)W && (uint)y < (uint)H ? (uint)Pixels[x*H+y] >> 24 : 0;
+        }
+
+        internal float ShadowCoverage(float u, float v)
+        {
+            float x = u*W - 0.5f, y = v*H - 0.5f;
+            int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
+            float fx = x - x0, fy = y - y0;
+            return (Coverage(x0, y0)*(1-fx) + Coverage(x0+1, y0)*fx)*(1-fy) +
+                   (Coverage(x0, y0+1)*(1-fx) + Coverage(x0+1, y0+1)*fx)*fy;
+        }
+
+        internal SpriteMip Reduce()
+        {
+            if (Smaller != null) return Smaller;
+            var next = new SpriteMip((W + 1) / 2, (H + 1) / 2);
+            for (int x = 0; x < next.W; x++)
+            for (int y = 0; y < next.H; y++)
+            {
+                int a = 0, r = 0, g = 0, b = 0;
+                for (int dx = 0; dx < 2; dx++)
+                for (int dy = 0; dy < 2; dy++)
+                {
+                    int p = Pixels[Math.Min(W - 1, 2*x + dx)*H + Math.Min(H - 1, 2*y + dy)];
+                    a += (int)((uint)p >> 24);
+                    r += (p >> 16) & 255; g += (p >> 8) & 255; b += p & 255;
+                }
+                next.Pixels[x*next.H + y] = ((a+2)/4 << 24) | ((r+2)/4 << 16) | ((g+2)/4 << 8) | ((b+2)/4);
+            }
+            return Smaller = next;
+        }
+    }
+
+    private SpriteMip FilteredFrame(CdWorldSprites group, CdSpriteFrame frame, float footprint)
+    {
+        SpriteMip mip;
+        if (!spriteMips.TryGetValue(frame, out mip))
+        {
+            mip = new SpriteMip(frame.Width, frame.Height);
+            for (int i = 0; i < mip.Pixels.Length; i++)
+            {
+                int c = group.Pixels[frame.Offset + i];
+                if (c != 0) mip.Pixels[i] = palette[c] | unchecked((int)0xff000000);
+            }
+            spriteMips.Add(frame, mip);
+        }
+        while (footprint >= 1.75f && mip.W > 1 && mip.H > 1)
+        {
+            mip = mip.Reduce();
+            footprint *= 0.5f;
+        }
+        return mip;
+    }
+
+    private static void AccumulateTexel(int p, int weight, ref int r, ref int g, ref int b, ref int a)
+    {
+        r += ((p >> 16) & 255) * weight;
+        g += ((p >> 8) & 255) * weight;
+        b += (p & 255) * weight;
+        a += (int)((uint)p >> 24) * weight;
+    }
     // Forward map distance, weighted by the same coverage as the premultiplied sprite layer.
     internal float[] SpriteDistance { get; private set; }
     private bool cpuSpriteHaze;
@@ -532,6 +611,80 @@ internal sealed class Terrain
                 : (i + 1) * 1.0f;
         }
         return visible;
+    }
+
+    // A wrapped, one-byte-per-cell receiver mask. Sample the CD frame as seen
+    // from the light, including casters behind the camera. Terrain supplies the
+    // receiver height, so shadows climb hills instead of floating over them.
+    private byte[] objectShadow;
+    internal byte[] BuildObjectShadows(PointF sun, float slope, CdWorldSprites fuel, CdGroundTarget[] tanks,
+        CdWorldSprites[] scenery, CdGroundTarget[] actors, CdWorldSprites[] aircraft, Camera player)
+    {
+        if (objectShadow == null) objectShadow = new byte[1024 * 1024];
+        else Array.Clear(objectShadow, 0, objectShadow.Length);
+        int row = Math.Max(0, 137 - (int)(180 * slope));
+        if (fuel != null) CastGroup(fuel, tanks, sun, slope, row);
+        if (scenery != null)
+            foreach (var group in scenery)
+                if (!group.Turret) CastGroup(group, actors, sun, slope, row);
+        if (aircraft != null && player != null)
+            foreach (var group in aircraft)
+                CastShadow(group, player.xRaw, player.yRaw, player.RawEye.GetValueOrDefault() + 1,
+                    (int)(player.headingRaw >> 24), sun, slope, row, group.Turret);
+        return objectShadow;
+    }
+
+    private void CastGroup(CdWorldSprites group, CdGroundTarget[] actors, PointF sun, float slope, int row)
+    {
+        if (actors == null) return;
+        for (int i = 0; i < group.Positions.Length; i++)
+        {
+            var actor = actors[group.TargetIndices == null ? i : group.TargetIndices[i]];
+            if (actor.Active)
+                CastShadow(group, actor.X, actor.Y, actor.Elevation, actor.Heading, sun, slope, row, false);
+        }
+    }
+
+    private void CastShadow(CdWorldSprites group, uint rawX, uint rawY, int elevation, int heading,
+        PointF sun, float slope, int row, bool rotor)
+    {
+        bool flip = false;
+        var frame = group.Headings == null ? group.FrameForRow(row) :
+            group.DirectionalFrame(row, (int)(sun.X * 268435456), (int)(sun.Y * 268435456), heading, out flip);
+        // CD scale at unit distance is 25 logical pixels per source texel.
+        // Horizontal and vertical focal lengths are 100 and 180 logical pixels.
+        const float cellHeight = 75f / 180f;
+        float x = rawX / 4194304f, y = rawY / 4194304f, z = elevation * 0.5f;
+        float clearance = Math.Max(0, z - data[((int)y & 1023) * 1024 + ((int)x & 1023)]);
+        float sinAngle = slope / (float)Math.Sqrt(1 + slope*slope);
+        float cosAngle = sinAngle / slope;
+        float center = z * cellHeight / slope;
+        int pivotY = unchecked((sbyte)frame.PivotY);
+        float radius = Math.Max(frame.PivotX, frame.Width - frame.PivotX) * 0.25f + 1;
+        float end = center + (frame.Height - pivotY) * (25f / 180f) / sinAngle + 2;
+        float start = -radius;
+        float x0 = x - sun.X*start, y0 = y - sun.Y*start;
+        float x1 = x - sun.X*end, y1 = y - sun.Y*end;
+        int left = (int)Math.Floor(Math.Min(x0,x1) - radius), right = (int)Math.Ceiling(Math.Max(x0,x1) + radius);
+        int top = (int)Math.Floor(Math.Min(y0,y1) - radius), bottom = (int)Math.Ceiling(Math.Max(y0,y1) + radius);
+        SpriteMip mip = FilteredFrame(group, frame, 4f + clearance * 0.09f);
+        float opacity = (rotor ? 0.25f : 0.82f) / (1f + clearance * 0.007f);
+        for (int my = top; my <= bottom; my++)
+        for (int mx = left; mx <= right; mx++)
+        {
+            float dx = mx + 0.5f - x, dy = my + 0.5f - y;
+            float across = dx*sun.Y - dy*sun.X;
+            if (Math.Abs(across) > radius) continue;
+            float along = -(dx*sun.X + dy*sun.Y);
+            int index = (my & 1023)*1024 + (mx & 1023);
+            float dz = (data[index] - z)*cellHeight;
+            if (along*cosAngle - dz*sinAngle < -radius*0.35f) continue;
+            float u = (frame.PivotX + 0.5f + (flip ? -4 : 4)*across) / frame.Width;
+            float v = (pivotY + 0.5f + (along*sinAngle + dz*cosAngle)*(180f/25f)) / frame.Height;
+            if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+            byte density = (byte)(mip.ShadowCoverage(u, v)*opacity);
+            if (density > objectShadow[index]) objectShadow[index] = density;
+        }
     }
 
     internal int[] RenderSpritesAndWeatherOnly(Camera camera, int width, int height, int distance,
@@ -1330,11 +1483,32 @@ internal sealed class Terrain
             if (highResSprites && scaled != null && width > 192 && lastColumn > firstColumn)
             {
                 float spanW = Math.Max(1f, lastColumn - firstColumn);
+                float spriteLeft = firstColumn;
+                // Recover the sub-column displacement discarded by the original integer projection.
+                // Preserve CD placement, scale, and occlusion decisions in the retro path.
+                if (smoothHighResSprites && !chaseSpritePitch.HasValue && round == null && !drawExplosions)
+                {
+                    int dx = unchecked((int)(xRaw - camera.xRaw)) >> 1;
+                    int dy = unchecked((int)(yRaw - camera.yRaw)) >> 1;
+                    int side = (int)(((long)dx * camera.cosine) >> 32) + (int)(((long)dy * camera.sine) >> 32);
+                    float fraction = side / (float)(lateral[layer] >> 3) - (column - 95);
+                    spriteLeft = (logicalLeft + fraction) * width / 192f;
+                    spanW = spriteWidth * width / 192f;
+                    firstColumn = (int)Math.Floor(spriteLeft + 0.5f);
+                    lastColumn = (int)Math.Floor(spriteLeft + spanW + 0.5f);
+                }
                 float bankSlope = (unchecked((sbyte)rolls[191]) - unchecked((sbyte)rolls[0])) / 191f;
                 int xStart = Math.Max(0, firstColumn), xEnd = Math.Min(width, lastColumn);
                 int sw = sprite.Width, sh = sprite.Height, sOff = sprite.Offset;
                 byte[] sPix = model.Pixels;
                 int[] pal = palette;
+                SpriteMip mip = null;
+                float footprint = Math.Min(sw / spanW, sh * 214f / Math.Max(1f, spriteHeight * height));
+                if (smoothHighResSprites && footprint >= 1.75f && round == null && !drawExplosions)
+                {
+                    mip = FilteredFrame(model, sprite, footprint);
+                    sw = mip.W; sh = mip.H; sOff = 0;
+                }
                 for (int x = xStart; x < xEnd; x++)
                 {
                     int projectedColumn = ProjectionColumn(x, width);
@@ -1347,7 +1521,7 @@ internal sealed class Terrain
                     int lastRow = (int)Math.Floor(bottomF + 0.5f);
                     if (lastRow <= firstRow) continue;
                     float spanH = Math.Max(1f, bottomF - topF);
-                    float u = (x + 0.5f - firstColumn) / spanW;
+                    float u = (x + 0.5f - spriteLeft) / spanW;
                     if (mirrored) u = 1f - u;
                     int fxFp = (int)Math.Floor((u * sw - 0.5f) * 256f);
                     int x0 = fxFp >> 8, tx = fxFp & 255, invTx = 256 - tx;
@@ -1420,27 +1594,33 @@ internal sealed class Terrain
                         bool y1Valid = (uint)y1 < (uint)sh;
 
                         int sumR = 0, sumG = 0, sumB = 0, sumA = 0;
-                        if (x0Valid)
+                        int a, r, g, b;
+                        if (mip != null)
                         {
-                            if (y0Valid) { int c = sPix[colOff0 + y0]; if (c != 0) { int w = (invTx * invTy) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
-                            if (y1Valid) { int c = sPix[colOff0 + y1]; if (c != 0) { int w = (invTx * ty) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
-                        }
-                        if (x1Valid)
-                        {
-                            if (y0Valid) { int c = sPix[colOff1 + y0]; if (c != 0) { int w = (tx * invTy) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
-                            if (y1Valid) { int c = sPix[colOff1 + y1]; if (c != 0) { int w = (tx * ty) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
-                        }
-                        if (sumA < 46) continue;
-                        int a = sumA >= 176 ? 255 : (sumA - 46) * 255 / 130;
-                        int r, g, b;
-                        if (a == 255)
-                        {
-                            r = sumR / sumA;
-                            g = sumG / sumA;
-                            b = sumB / sumA;
+                            if (x0Valid && y0Valid) AccumulateTexel(mip.Pixels[colOff0+y0], invTx*invTy, ref sumR, ref sumG, ref sumB, ref sumA);
+                            if (x0Valid && y1Valid) AccumulateTexel(mip.Pixels[colOff0+y1], invTx*ty, ref sumR, ref sumG, ref sumB, ref sumA);
+                            if (x1Valid && y0Valid) AccumulateTexel(mip.Pixels[colOff1+y0], tx*invTy, ref sumR, ref sumG, ref sumB, ref sumA);
+                            if (x1Valid && y1Valid) AccumulateTexel(mip.Pixels[colOff1+y1], tx*ty, ref sumR, ref sumG, ref sumB, ref sumA);
+                            a = (sumA + 32768) >> 16;
+                            if (a == 0) continue;
+                            r = (sumR + 32768) >> 16;
+                            g = (sumG + 32768) >> 16;
+                            b = (sumB + 32768) >> 16;
                         }
                         else
                         {
+                            if (x0Valid)
+                            {
+                                if (y0Valid) { int c = sPix[colOff0 + y0]; if (c != 0) { int w = (invTx * invTy) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
+                                if (y1Valid) { int c = sPix[colOff0 + y1]; if (c != 0) { int w = (invTx * ty) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
+                            }
+                            if (x1Valid)
+                            {
+                                if (y0Valid) { int c = sPix[colOff1 + y0]; if (c != 0) { int w = (tx * invTy) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
+                                if (y1Valid) { int c = sPix[colOff1 + y1]; if (c != 0) { int w = (tx * ty) >> 8; int p = pal[c]; sumR += ((p >> 16) & 255) * w; sumG += ((p >> 8) & 255) * w; sumB += (p & 255) * w; sumA += w; } }
+                            }
+                            if (sumA < 46) continue;
+                            a = sumA >= 176 ? 255 : (sumA - 46) * 255 / 130;
                             r = (sumR * a) / (sumA * 255);
                             g = (sumG * a) / (sumA * 255);
                             b = (sumB * a) / (sumA * 255);

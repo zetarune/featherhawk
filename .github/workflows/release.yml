@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.2.0)'
+        description: 'Release tag (e.g. v1.3.0)'
         required: true
-        default: 'v1.2.0'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
@@ -55,33 +55,29 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $notes = @'
-          **Enhanced quality now pairs Cinematic lighting with Volumetric fog.** Ridges cast shadows across terrain, world sprites and wind-driven mist. The sun reflects on water.
+          **FeatherHawk v1.3 adds object shadows, moving cloud shade and smoother distant sprites.**
 
-          ![Oil Tank Holiday at sunset with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-minimal-hud-cinematic-v12.png)
+          ![Oil Tank Holiday at sunset with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-minimal-hud-cinematic-v13.png)
 
-          ## Try the new lighting
-          Enable **GPU Voxel Terrain**, **Haze** and **Water Reflections**. Choose **Options → Overall Quality → Enhanced**. To keep other settings, select **Lighting (GPU) → Cinematic** and **Distance Fog → Volumetric** individually.
+          ## Objects and weather
+          - Aircraft, vehicles and scenery cast shadows that follow the terrain. Look for your helicopter’s shadow when flying low.
+          - Cloud shadows drift with the wind and soften sunlight on the terrain, sprites, mist and water.
+          - Rain and snow gradually reduce visibility. The haze clears as the weather passes.
+          - CD Quality Artwork filters distant sprites and smooths horizontal movement while preserving the original artwork.
 
-          Right-click in flight and open **Modern engine → Sun position (this flight)**. Try Sunrise or Sunset in *Oil Tank Holiday*. Mission restores the estimated light angle for that sky and night setting. The sun stays fixed during flight.
+          ![Shadows across the oil depot at sunset](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-depot-shadows-voxel-cinematic-v13.png)
 
-          Select **Lighting (GPU) → Original** to keep the baked lighting. Saved lighting choices are preserved. Older profiles without a lighting choice use Cinematic unless they match the Original preset.
+          ## Try it
+          Choose **Options → Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled. To keep custom settings, select **Cinematic** lighting, **Volumetric** fog and **CD Quality Artwork** individually.
 
-          ## Choose your fog
-          Open **Options → Distance Fog** or right-click during flight and select **Modern engine → Distance fog**.
-
-          - **Volumetric** adds wind-driven mist, terrain shadows and directional sunlight. Enable GPU Voxel Terrain and Haze. Terrain smoothing is optional.
-          - **Enhanced** keeps the v1.1 sky-matched haze and valley mist.
-          - **Original** uses classic distance haze.
-
-          The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) shows Cinematic lighting and Volumetric fog in every gameplay screenshot. Only the Minimal HUD image uses bilinear terrain smoothing.
+          In *Oil Tank Holiday*, right-click and choose **Modern engine → Sun position (this flight) → Sunset**. Try *Siberian Chill* for snowfall. The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) uses traditional voxel terrain except for the Minimal HUD hero.
 
           ## Install or upgrade
           1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.
           2. Run `FeatherHawk.exe` and select your original *Comanche: Maximum Overkill* CD folder if prompted. The game data folders `CMOBASE` and `COMANCHE` are required and are not included.
 
-          On upgrade, the old Enhanced fog setting maps to Volumetric. Original fog stays Original.
           '@
           $notes = $notes.Replace('__TAG__', $env:TAG).Replace('__ZIP__', $env:ZIP_NAME)
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
-          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+          [IO.File]::WriteAllText($notesFile, $notes, [Text.UTF8Encoding]::new($false))
           gh release create $env:TAG $env:ZIP_NAME --verify-tag --title "FeatherHawk $env:TAG" --notes-file $notesFile

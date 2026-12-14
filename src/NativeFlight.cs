@@ -650,7 +650,8 @@ internal sealed class CdWeather
     private readonly sbyte[] windDrift = new sbyte[13];
     private int foregroundWindDrift;
     private bool rain, active;
-    internal bool Precipitating { get { return active; } }
+    internal float Storm { get; private set; }
+    internal bool Snowing { get { return !rain; } }
     internal int ProjectionLayers { get; set; }
 
     internal CdWeather(CdWeatherWindow[] windows, byte[] palette, bool water)
@@ -710,6 +711,9 @@ internal sealed class CdWeather
             active = true;
             rain = window.Rain;
         }
+        // Fade lighting and visibility on simulation ticks. Particle timing stays native.
+        if (tick == 0) Storm = active ? 1f : 0f;
+        else Storm = active ? Math.Min(1f, Storm + 1f/45f) : Math.Max(0f, Storm - 1f/75f);
         return UpdateLayer(0, 224, yaw, ref random);
     }
 
@@ -3155,6 +3159,7 @@ internal sealed class DirectFlightWindow : Form
     private readonly Terrain tacticalTerrain;
     private CdWorldSprites[] playerSprites;
     private CdGroundTarget[] playerVisual;
+    private byte[] gpuObjectShadows;
     private bool chaseView;
     private int crashCockpitUpdates;
     private bool crashChaseView;
@@ -4202,6 +4207,7 @@ internal sealed class DirectFlightWindow : Form
         UpdateMusic(now);
         Camera camera = flight.Snapshot(flight.FlightEnded ? 1 : pending / step,
             showCdCockpit && !ExternalViewActive ? cockpitView : CdCockpitView.Forward);
+        Camera playerPose = camera;
         if (chaseView || crashChaseView) camera = flight.ChaseCamera(camera, playerVisual[0]);
         else if (fixedCamera.HasValue) camera = flight.FixedCamera(camera, playerVisual[0], fixedCamera.Value);
         int collective = flight.CollectivePercent;
@@ -4258,8 +4264,9 @@ internal sealed class DirectFlightWindow : Form
         bool waterChanged = (terrain.WaterVisible || (gpuTerrain && mapHasWater)) && displayedWaterPhase != waterPhase &&
             (reflectionsOption == null || reflectionsOption.Checked);
         // Still airframes need a new GPU pass as the wind moves the mist.
-        bool mistChanged = gpuTerrain && activeFog == DistanceFogMode.Volumetric &&
-            (hazeOption == null || hazeOption.Checked) && displayedWaterPhase != waterPhase;
+        bool mistChanged = gpuTerrain && displayedWaterPhase != waterPhase &&
+            (lighting == LightingMode.Cinematic || (activeFog == DistanceFogMode.Volumetric &&
+            (hazeOption == null || hazeOption.Checked)));
         bool shakeChanged = displayedShake != flight.ScreenShake;
         displayedShake = flight.ScreenShake;
         if (!first && !resized && !refreshScene && !waterChanged && lastEye == camera.nativeEye && lastHeading == camera.headingRaw &&
@@ -4333,6 +4340,16 @@ internal sealed class DirectFlightWindow : Form
             bool cdQuality = CdQualityArtworkEnabled;
             gpuSpriteW = Math.Min(width, cdQuality ? 1920 : 640);
             gpuSpriteH = Math.Min(height, cdQuality ? 1080 : 360);
+            SunPosition sun = sunOverride == SunPosition.Mission ? missionSun : sunOverride;
+            gpuObjectShadows = null;
+            if (lighting == LightingMode.Cinematic && sun != SunPosition.Night)
+            {
+                if (playerSprites == null && missionRecord != null && missionRecord.PlayerPlacement != null)
+                    playerSprites = source.LoadPlayerSprites(missionRecord);
+                gpuObjectShadows = terrain.BuildObjectShadows(d3dPresenter.SunDirection, D3d11Presenter.SunSlope(sun),
+                    worldSprites, flight.FuelTargets, groundScenery, flight.GroundTargets,
+                    flight.AircraftLost ? null : playerSprites, playerPose);
+            }
             gpuSpritePixels = terrain.RenderSpritesAndWeatherOnly(camera, gpuSpriteW, gpuSpriteH, 100,
                 null, worldSprites, target,
                 flight.Weather, cannonSprites, flight.BallisticRounds, flight.FuelTargets, explosionSprites, rocketSprites,
@@ -4768,6 +4785,9 @@ internal sealed class DirectFlightWindow : Form
         if (playerSprites == null)
         {
             playerSprites = source.LoadPlayerSprites(missionRecord);
+        }
+        if (playerVisual == null)
+        {
             playerVisual = new[] { new CdGroundTarget(source, missionRecord.PlayerPlacement, false) { ObjectSlot = 61 } };
         }
         return playerSprites.Length != 0;
@@ -5833,7 +5853,8 @@ internal sealed class DirectFlightWindow : Form
                     volumetric: activeFog == DistanceFogMode.Volumetric, mistOffset: flight.MistOffset,
                     cameraX: displayedCamera.xRaw, cameraY: displayedCamera.yRaw,
                     lighting: lighting, sun: sunOverride == SunPosition.Mission ? missionSun : sunOverride,
-                    overcast: flight.Weather != null && flight.Weather.Precipitating,
+                    objectShadows: gpuObjectShadows, storm: flight.Weather == null ? 0f : flight.Weather.Storm,
+                    snow: flight.Weather != null && flight.Weather.Snowing,
                     nightPalette: missionSun == SunPosition.Night);
             }
             else if (bitmap != null && terrain.RenderedPixels != null)
