@@ -26,6 +26,8 @@ internal sealed class CdAssetResolver
         }
     }
 
+    internal IEnumerable<string> FileNames { get { return files.Keys; } }
+
     internal string Find(string name)
     {
         string path;

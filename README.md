@@ -10,7 +10,7 @@
 
 ## What's new
 
-**New in 1.3 — Objects and weather.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects.
+**New in 1.3 — Objects, weather, spatial audio and bonus gallery.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects. Spatial audio follows your viewpoint, and the [Bonus Gallery](#bonus-gallery) lets you browse the original artwork on your CD.
 
 **New in 1.2 — Cinematic lighting and Volumetric fog.** A visible sun lights the ridges and reflects on water. Wind carries mist through valleys, and distant objects fade into the same fog as the terrain. You can change the sun position during flight.
 
@@ -33,7 +33,26 @@ All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only
 | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-cinematic-v13.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-cinematic-v13.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
 | ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-cinematic-v13.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v13.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
 
+## Bonus Gallery
+
+Select **Main Operations Menu → Bonus Gallery** to explore the original art on your CD. Browse **Artwork**, **Cockpit**, **Skies**, **Terrain** and **Sprites**. In **Sprites**, step through individual frames to see how the artists drew the same aircraft from different angles.
+
+<p align="center">
+  <img src="assets/screenshots/bonus-gallery-v13.png" alt="Bonus Gallery showing frame 8 of 51 from the LH67.RLE helicopter sprite sheet" width="640">
+</p>
+
+Click the tabs and on-screen controls, or use the keyboard.
+
+| Keys | Action |
+| --- | --- |
+| `PgUp` / `PgDn` | Switch categories |
+| `←` / `→` | Browse files |
+| `↑` / `↓` | Step through frames |
+| `Esc` | Return to the main menu |
+
 ## Quick Start
+
+**Spatial Audio and Bonus Gallery** are available in the [current build on main](release/FeatherHawk.exe). The v1.3.0 ZIP predates these additions.
 
 1. [Download FeatherHawk for Windows](https://github.com/zetarune/featherhawk/releases/latest), extract the ZIP and run **`FeatherHawk.exe`**. If you cloned the repository, run it from **`release/`**.
 2. On first launch (if not auto-detected), select or drag-and-drop your original CD data folder (containing `CMOBASE` and `COMANCHE`).
@@ -56,6 +75,7 @@ All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only
 - **Direct3D 11 Voxel Space rendering** supports up to 4K in `Ultra (GPU)` mode, up to 1,280 terrain slices, three draw distances and water reflections. Choose `ENHANCED` or `ORIGINAL` quality, or customize individual settings such as **CD Quality Artwork** for smoother sprites.
 - **Authentic 4:3 & Extended 16:9 Cockpits + Crisp HUD Scaling:** Includes original unstretched 4:3 cockpits plus seamless pixel-matched 16:9 side-wing extensions (`release/widescreen/consol1_wings.png`–`consol5_wings.png`, composited live around your untouched original CD cockpit art — toggleable anytime between **16:9 Extended** and **4:3 Classic**), hardware sharp-bilinear / exact-integer pixel scaling, authentic phosphor-green HUD symbology, MFD overhead terrain map, live forward optical camera, and optional HUD FPS counter.
 - **Modern 48 kHz Stereo Audio Engine:**
+  - **Spatial Audio** positions world effects and the external rotor in stereo as you turn. Distant sounds fade, ridges muffle sounds behind them and external flybys have a subtle Doppler shift. Radio calls stay centered.
   - **Music:** Embedded MIT **MeltySynth** SoundFont 2 synthesizer bundled with `soundfonts/GeneralUser-GS.sf2` (drop any `.sf2` or MT-32 SoundFont into `release/soundfonts/` to customize), with live switching to **Retro OPL3 FM** or **Classic Windows MIDI**.
   - **Smooth Rotor, Cannon & SFX:** 48 kHz cubic-Hermite resampled rotor (cosine-crossfaded loop + 4-pole Butterworth filter), monophonic phase-coherent 20mm rotary cannon, de-aliased SFX/radio mixer, and a classic raw audio fallback toggle.
 - **Authentic Continuous Menu Shell:** Single-window flow (Splash → Select Pilot → Main Operations Menu → Campaign/Mission Select → Mission Briefing → Embedded 4K Flight → Debrief → Mission Select) with `Alt+Enter` borderless fullscreen.
@@ -125,6 +145,7 @@ Select **Overall Quality** at the top of *Options & Modern Engine* (or **Right-c
 | **Widescreen Cockpit** | `4:3 CLASSIC` (original cockpit only) | `16:9 EXTENDED` (seamless side wings) |
 | **Classic-Map & True-Color Water** | `OFF` (original `W` maps only) | `ON` (all maps + true-color reflection) |
 | **Smooth Bilinear Terrain** | `OFF` (crisp voxels) | `OFF` (crisp voxels) |
+| **Spatial Audio** | `OFF` | `ON` |
 | **Music Synth** | `RETRO OPL3 FM` (Sound Blaster) | `SF2 (MELTYSYNTH)` (SoundFont 2) |
 | **Smooth Audio & Rotor** | `OFF` (raw DOS samples) | `ON` (48 kHz filtered mixer) |
 
@@ -147,6 +168,7 @@ Available in **Options & Modern Engine** and **Right-click → Modern engine** (
 | **Minimal HUD** | `OFF` | Hides the forward cockpit, places speed and FPS on either side of the compass and keeps flight cues near the sight. Both live displays, ammo, gauges, countermeasures and warnings sit along the bottom. Toggle in flight with `Shift+H` or right-click and select **Minimal HUD**. |
 | **VSync** | `ON` | Synchronizes Direct3D 11 frame presentation to monitor refresh rate to eliminate screen tearing. Turn OFF for uncapped framerate benchmarking. |
 | **HUD FPS Counter** | `ON` | Displays a live framerate readout in the cockpit HUD using the original phosphor-green bitmap font alongside the speedometer. |
+| **Spatial Audio** | `ON` | Tracks sound direction and distance relative to the camera. Turning this on also enables Smooth Audio. |
 | **Music Synth** | `SF2 (MELTYSYNTH)` | Chooses MIDI music playback engine: `SF2 (MELTYSYNTH)` (embedded 48 kHz SoundFont 2 synth using `release/soundfonts/*.sf2`), `RETRO OPL3 FM` (authentic AdLib/Sound Blaster FM emulation), or `WINDOWS MIDI` (classic OS MIDI mapper). |
 | **Smooth Audio & Rotor** | `ON` | Enables the 48 kHz cubic-Hermite resampled rotor loop (cosine-crossfaded + 4-pole Butterworth filter), phase-coherent monophonic 20mm rotary cannon, and de-aliased SFX/radio mixer. Turning OFF reverts to classic raw zero-order-hold DOS audio playback. |
 | **Water Reflections on Classic Maps** (`Classic-Map Water`) | `ON` | Enables animated water surface detection and reflections on earlier missions that lacked a `W` water table on the CD (such as *Oil Tank Holiday*), in addition to maps that originally had water (*Siberian Chill*, etc.). |

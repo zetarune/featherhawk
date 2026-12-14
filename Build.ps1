@@ -21,6 +21,7 @@ $sourceFiles = @(
     (Join-Path $srcDir 'CdAssetResolver.cs'),
     (Join-Path $srcDir 'NativeCatalog.cs'),
     (Join-Path $srcDir 'FeatherHawkSetup.cs'),
+    (Join-Path $srcDir 'BonusGallery.cs'),
     (Join-Path $srcDir 'FeatherHawkMenu.cs')
 ) + $meltyFiles
 

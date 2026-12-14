@@ -845,20 +845,22 @@ internal struct CdFlightAudioCue
     internal readonly int SampleIndex;
     internal readonly int AttenuationBand;
     internal readonly bool IsRadio;
+    internal readonly CdAircraftPose? Origin;
 
-    internal CdFlightAudioCue(CdFlightSound sound, int attenuationBand)
-        : this((int)sound, false, attenuationBand) { }
+    internal CdFlightAudioCue(CdFlightSound sound, int attenuationBand, CdAircraftPose? origin = null)
+        : this((int)sound, false, attenuationBand, origin) { }
 
     internal CdFlightAudioCue(CdRadioCall radio)
         : this((int)radio, true, 0) { }
 
-    private CdFlightAudioCue(int sound, bool isRadio, int attenuationBand)
+    private CdFlightAudioCue(int sound, bool isRadio, int attenuationBand, CdAircraftPose? origin = null)
     {
         int index = 0;
         for (int bits = sound; bits > 1; bits >>= 1) index++;
         SampleIndex = index;
         AttenuationBand = attenuationBand;
         IsRadio = isRadio;
+        Origin = origin;
     }
 }
 
@@ -2261,7 +2263,7 @@ internal sealed class DirectFlight
             {
                 GroundTargetsChanged = true;
                 if (active && !target.Active) GroundTargetsRemaining--;
-                if (!hadExplosion && target.ExplosionFrame >= 0) QueueBlastSound(target.X, target.Y);
+                if (!hadExplosion && target.ExplosionFrame >= 0) QueueBlastSound(target.X, target.Y, target.Elevation);
                 bool canSpawnBlast = target.StartsSeparateBlast && BallisticRounds.Count < ProjectileSlotCount;
                 if (canSpawnBlast) SpawnBlast(target.X, target.Y, target.SeparateBlastElevation);
                 if (!AircraftLost && (target.ReportsGroundVehicleLoss || target.ReportsPursuitLoss ||
@@ -2328,7 +2330,7 @@ internal sealed class DirectFlight
             if (inFlight && round.Kind == CdProjectileKind.Artillery &&
                 round.Age == CdBallisticRound.ArtilleryImpactAge - 1)
             {
-                QueueWeaponSound(CdFlightSound.ArtilleryImpact);
+                QueueWeaponSound(CdFlightSound.ArtilleryImpact, 0, new CdAircraftPose(round.X, round.Y, round.Elevation));
                 artilleryBlast = SpawnArtilleryBlast;
             }
             if (!round.Update(map, GroundTargets, targetTables, guidedTarget, aircraft, flareDiversion,
@@ -2342,7 +2344,7 @@ internal sealed class DirectFlight
             if (inFlight && round.Kind == CdProjectileKind.Artillery)
             {
                 if (round.Age == CdBallisticRound.ArtilleryWarningAge) QueueRadioSound(CdRadioCall.ArtilleryWarning);
-                if (round.Age == CdBallisticRound.ArtilleryIncomingAge) QueueWeaponSound(CdFlightSound.ArtilleryIncoming);
+                if (round.Age == CdBallisticRound.ArtilleryIncomingAge) QueueWeaponSound(CdFlightSound.ArtilleryIncoming, 0, new CdAircraftPose(round.X, round.Y, round.Elevation));
                 if (round.Frame > 0)
                 {
 
@@ -2361,10 +2363,10 @@ internal sealed class DirectFlight
             {
                 aircraftHitLastTick = true;
                 QueueWeaponSound(CdFlightSound.AircraftHit);
-                QueueBlastSound(round.X, round.Y);
+                QueueBlastSound(round.X, round.Y, round.Elevation);
                 ApplyDamage(2);
             }
-            else if (inFlight && round.IsMissile && round.Frame > 0) QueueBlastSound(round.X, round.Y);
+            else if (inFlight && round.IsMissile && round.Frame > 0) QueueBlastSound(round.X, round.Y, round.Elevation);
             if (stores != null) combatRandom = CdWindGust.AdvanceRandom(combatRandom);
         }
     }
@@ -2416,25 +2418,21 @@ internal sealed class DirectFlight
     {
         if (BallisticRounds.Count >= ProjectileSlotCount) return;
         AddProjectile(CdBallisticRound.CreateBlast(blastX, blastY, elevation));
-        QueueBlastSound(blastX, blastY);
+        QueueBlastSound(blastX, blastY, elevation);
     }
 
-    private void QueueBlastSound(uint blastX, uint blastY)
+    private void QueueBlastSound(uint blastX, uint blastY, int elevation)
     {
         int band = (int)(CdTargetTables.ApproximateRange(unchecked((int)(x - blastX)), unchecked((int)(y - blastY))) >> 29);
-        if (band <= 4) QueueExplosionSound(band);
-    }
-
-    private void QueueExplosionSound(int band)
-    {
+        if (band > 4) return;
         if ((SoundEvents & CdFlightSound.Explosion) == 0 || band < ExplosionSoundBand) ExplosionSoundBand = band;
-        QueueWeaponSound(CdFlightSound.Explosion, band);
+        QueueWeaponSound(CdFlightSound.Explosion, band, new CdAircraftPose(blastX, blastY, elevation));
     }
 
-    private void QueueWeaponSound(CdFlightSound sound, int attenuationBand = 0)
+    private void QueueWeaponSound(CdFlightSound sound, int attenuationBand = 0, CdAircraftPose? origin = null)
     {
         SoundEvents |= sound;
-        AudioCues.Add(new CdFlightAudioCue(sound, attenuationBand));
+        AudioCues.Add(new CdFlightAudioCue(sound, attenuationBand, origin));
     }
 
     private void QueueRadioSound(CdRadioCall radio)
@@ -2615,7 +2613,7 @@ internal sealed class DirectFlight
         AddProjectile(new CdBallisticRound(wingman.X, wingman.Y, wingman.Elevation, 0, sine, cosine,
             kind: CdProjectileKind.Hellfire, heading: wingman.Heading));
         ammunition[weapon]--;
-        QueueWeaponSound(CdFlightSound.MissileLaunch, 1);
+        QueueWeaponSound(CdFlightSound.MissileLaunch, 1, new CdAircraftPose(wingman.X, wingman.Y, wingman.Elevation));
     }
 
     private CdBallisticRound LaunchCannonRound(CdGroundTarget target, CdAircraftPose launchPose, int? projectedDepth)
@@ -3081,6 +3079,7 @@ internal sealed class ModernEngineSettings
     internal bool Music = true;
     internal MusicSynthMode MusicSynth = MusicSynthMode.SoundFont;
     internal bool SmoothAudio = true;
+    internal bool SpatialAudio = true;
     internal bool Controller = false;
     internal bool AlternateKeyboard = false;
     internal bool AltitudeStabilizer = true;
@@ -3111,7 +3110,7 @@ internal sealed class ModernEngineSettings
             ModernWater &&
             TrueColorWater &&
             MusicSynth == MusicSynthMode.SoundFont &&
-            SmoothAudio)
+            SmoothAudio && SpatialAudio)
             return QualityPreset.Enhanced;
 
         return QualityPreset.Custom;
@@ -3131,7 +3130,7 @@ internal sealed class ModernEngineSettings
             ModernWater = true;
             TrueColorWater = true;
             MusicSynth = MusicSynthMode.SoundFont;
-            SmoothAudio = true;
+            SmoothAudio = SpatialAudio = true;
         }
         else
         {
@@ -3145,7 +3144,7 @@ internal sealed class ModernEngineSettings
             ModernWater = false;
             TrueColorWater = false;
             MusicSynth = MusicSynthMode.Opl3Fm;
-            SmoothAudio = false;
+            SmoothAudio = SpatialAudio = false;
         }
     }
 }
@@ -3208,6 +3207,7 @@ internal sealed class DirectFlightWindow : Form
     private bool GpuTerrainActive { get { return GpuPresentActive && d3dPresenter.HasUploadedTerrain && (gpuTerrainOption == null || gpuTerrainOption.Checked); } }
     private bool SmoothTerrainEnabled { get { return smoothTerrainOption != null && smoothTerrainOption.Checked; } }
     private bool CdQualityArtworkEnabled { get { return cdQualityArtworkOption == null || cdQualityArtworkOption.Checked; } }
+    private ToolStripMenuItem spatialAudioOption;
     private bool SmoothAudioEnabled { get { return smoothAudioOption == null || smoothAudioOption.Checked; } }
     private bool GpuVsyncEnabled { get { return vsyncOption == null || vsyncOption.Checked; } }
     private bool highResTimerActive;
@@ -3487,6 +3487,7 @@ internal sealed class DirectFlightWindow : Form
         if (mixRotorOption != null) mixRotorOption.Checked = sharedSettings.MixRotorWithCyclic;
         if (stealthOption != null) stealthOption.Checked = sharedSettings.StealthMode;
         if (smoothAudioOption != null) smoothAudioOption.Checked = sharedSettings.SmoothAudio;
+        if (spatialAudioOption != null) spatialAudioOption.Checked = sharedSettings.SpatialAudio;
         SelectMusicSynth(sharedSettings.MusicSynth);
         soundEnabled = sharedSettings.Sound;
         if (soundEnabled) EnsureSoundAssetsLoaded();
@@ -3541,6 +3542,7 @@ internal sealed class DirectFlightWindow : Form
         if (mixRotorOption != null) sharedSettings.MixRotorWithCyclic = mixRotorOption.Checked;
         if (stealthOption != null) sharedSettings.StealthMode = stealthOption.Checked;
         if (smoothAudioOption != null) sharedSettings.SmoothAudio = smoothAudioOption.Checked;
+        if (spatialAudioOption != null) sharedSettings.SpatialAudio = spatialAudioOption.Checked;
         sharedSettings.MusicSynth = activeMusicSynth;
         sharedSettings.Sound = soundEnabled;
         sharedSettings.FlightSpeedPercent = speedPercent;
@@ -3614,6 +3616,7 @@ internal sealed class DirectFlightWindow : Form
         SelectDrawDistance(enhanced ? DrawDistanceMode.Infinite : DrawDistanceMode.Default);
         SelectMusicSynth(enhanced ? MusicSynthMode.SoundFont : MusicSynthMode.Opl3Fm);
         if (smoothAudioOption != null) smoothAudioOption.Checked = enhanced;
+        if (spatialAudioOption != null) spatialAudioOption.Checked = enhanced;
         UpdateQualityPresetMenuChecks();
         refreshScene = true;
         Invalidate();
@@ -3634,6 +3637,7 @@ internal sealed class DirectFlightWindow : Form
             ModernWater = modernWaterOption != null && modernWaterOption.Checked,
             TrueColorWater = trueColorWaterOption != null && trueColorWaterOption.Checked,
             MusicSynth = activeMusicSynth,
+            SpatialAudio = spatialAudioOption == null || spatialAudioOption.Checked,
             SmoothAudio = smoothAudioOption == null || smoothAudioOption.Checked
         };
         QualityPreset active = snap.DetectQualityPreset();
@@ -3862,6 +3866,15 @@ internal sealed class DirectFlightWindow : Form
             StopOneShotSounds();
             UpdateEngineSound(soundEnabled && flight.EnginePowered && !flight.FlightEnded && clock.IsRunning);
         };
+        spatialAudioOption = new ToolStripMenuItem("Spatial audio") { Checked = true, CheckOnClick = true };
+        spatialAudioOption.CheckedChanged += (sender, args) =>
+        {
+            if (spatialAudioOption.Checked) smoothAudioOption.Checked = true;
+        };
+        smoothAudioOption.CheckedChanged += (sender, args) =>
+        {
+            if (!smoothAudioOption.Checked) spatialAudioOption.Checked = false;
+        };
         musicSynthMenu = new ToolStripMenuItem("Music synth");
         foreach (var entry in new[] {
             Tuple.Create("SoundFont (MeltySynth SF2)", MusicSynthMode.SoundFont),
@@ -3906,6 +3919,7 @@ internal sealed class DirectFlightWindow : Form
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(musicSynthMenu);
         menu.DropDownItems.Add(smoothAudioOption);
+        menu.DropDownItems.Add(spatialAudioOption);
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(modernWaterOption);
         menu.DropDownItems.Add(trueColorWaterOption);
@@ -4223,6 +4237,12 @@ internal sealed class DirectFlightWindow : Form
             displayedRightDisplayFailed != flight.RightDisplayFailed;
         displayedLeftDisplayFailed = flight.LeftDisplayFailed;
         displayedRightDisplayFailed = flight.RightDisplayFailed;
+        CdAircraftPose? exterior = ExternalViewActive
+            ? new CdAircraftPose(playerPose.xRaw, playerPose.yRaw, playerPose.RawEye.GetValueOrDefault())
+            : (CdAircraftPose?)null;
+        if (soundEnabled && SmoothAudioEnabled)
+            ModernAudioEngine.Shared.UpdateListener(spatialAudioOption == null || spatialAudioOption.Checked,
+                camera, source, exterior, now);
         UpdateEngineSound(soundEnabled && flight.EnginePowered && !flight.FlightEnded);
         if (soundEnabled)
             foreach (var cue in audioCues)
@@ -4234,7 +4254,7 @@ internal sealed class DirectFlightWindow : Form
                 var sampleIdentity = !cue.IsRadio && cue.SampleIndex == 6 ? bank[1] : null;
                 if (SmoothAudioEnabled)
                     ModernAudioEngine.Shared.PlayOneShot(bank[cue.SampleIndex].WaveBytes, cue.AttenuationBand,
-                        sampleIdentity ?? bank[cue.SampleIndex], kind);
+                        sampleIdentity ?? bank[cue.SampleIndex], kind, cue.Origin ?? (cue.IsRadio ? null : exterior));
                 else
                     soundChannels.Play(bank[cue.SampleIndex], kind, cue.AttenuationBand, sampleIdentity);
             }

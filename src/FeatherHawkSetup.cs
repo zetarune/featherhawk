@@ -32,6 +32,7 @@ public sealed class ComancheConfig
     public bool? Music { get; set; }
     public string MusicSynth { get; set; }
     public bool? SmoothAudio { get; set; }
+    public bool? SpatialAudio { get; set; }
     public bool? Controller { get; set; }
     public bool? AlternateKeyboard { get; set; }
     public bool? AltitudeStabilizer { get; set; }
@@ -140,6 +141,7 @@ public sealed class ComancheConfig
             if (Enum.TryParse(MusicSynth, true, out parsed)) settings.MusicSynth = parsed;
         }
         if (SmoothAudio.HasValue) settings.SmoothAudio = SmoothAudio.Value;
+        settings.SpatialAudio = settings.SmoothAudio && (SpatialAudio ?? true);
         if (Controller.HasValue) settings.Controller = Controller.Value;
         if (AlternateKeyboard.HasValue) settings.AlternateKeyboard = AlternateKeyboard.Value;
         if (AltitudeStabilizer.HasValue) settings.AltitudeStabilizer = AltitudeStabilizer.Value;
@@ -188,6 +190,7 @@ public sealed class ComancheConfig
         Music = settings.Music;
         MusicSynth = settings.MusicSynth.ToString();
         SmoothAudio = settings.SmoothAudio;
+        SpatialAudio = settings.SpatialAudio;
         Controller = settings.Controller;
         AlternateKeyboard = settings.AlternateKeyboard;
         AltitudeStabilizer = settings.AltitudeStabilizer;

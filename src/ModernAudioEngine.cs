@@ -404,6 +404,94 @@ internal sealed class ModernAudioEngine : IDisposable
     private static readonly int FlagsOffset = Marshal.OffsetOf(typeof(WaveHeader), "Flags").ToInt32();
     private const int InQueue = 0x10;
 
+    // Listener transforms run on the game thread under gate. The mixer only
+    // slews gains and filter coefficients, never reads flight or terrain state.
+    private sealed class SpatialVoice
+    {
+        internal float Left = 1, Right = 1, Filter = 1, Value;
+        private float left = 1, right = 1, filter = 1;
+
+        internal void Aim(float pan, float gain, float cutoff, bool reset)
+        {
+            left = gain * (float)Math.Sqrt(1 - pan);
+            right = gain * (float)Math.Sqrt(1 + pan);
+            filter = cutoff;
+            if (reset) { Left = left; Right = right; Filter = filter; Value = 0; }
+        }
+
+        internal void Add(float sample, float[] l, float[] r, int i)
+        {
+            Left += (left - Left) * 0.004f;
+            Right += (right - Right) * 0.004f;
+            Filter += (filter - Filter) * 0.004f;
+            Value = Filter == 1 ? sample : Value + (sample - Value) * Filter;
+            l[i] += Value * Left;
+            r[i] += Value * Right;
+        }
+    }
+
+    private Camera listener;
+    private DirectTerrainData listenerMap;
+    private readonly SpatialVoice aircraftSound = new SpatialVoice(), cannonSound = new SpatialVoice();
+    private double lastListenerTime, lastRotorDistance = -1, rotorPitch = 1, targetPitch = 1;
+
+    private double Locate(SpatialVoice voice, CdAircraftPose? origin, bool reset)
+    {
+        if (listener == null || !origin.HasValue)
+        {
+            voice.Aim(0, 1, 1, reset);
+            return -1;
+        }
+        var src = origin.Value;
+        // Signed subtraction follows the shortest path around the wrapped map.
+        double x = listener.xRaw / 4194304.0, y = listener.yRaw / 4194304.0;
+        double dx = unchecked((int)(src.X - listener.xRaw)) / 4194304.0;
+        double dy = unchecked((int)(src.Y - listener.yRaw)) / 4194304.0;
+        double z = listener.nativeEye.GetValueOrDefault();
+        double dz = src.Eye * 0.5 - z;
+        double distance = Math.Sqrt(dx*dx + dy*dy + dz*dz*0.174);
+        double sine = listener.sine / 2147483648.0, cosine = listener.cosine / 2147483648.0;
+        double divisor = Math.Max(4, distance * Math.Sqrt(sine*sine + cosine*cosine));
+        double pan = (dx*cosine + dy*sine) / divisor;
+        double rear = Math.Max(0, (dy*cosine - dx*sine) / divisor);
+        double gain = (1 - 0.18*rear) / Math.Sqrt(1 + distance*distance / 25600);
+        float filter = (float)(1 - 0.58*rear);
+        int steps = Math.Min(96, (int)(distance / 3));
+        for (int i = 1; i < steps; i++)
+        {
+            double t = i / (double)steps;
+            if (listenerMap.HeightAt(x + dx*t, y + dy*t) <= z + dz*t + 2) continue;
+            gain *= 0.58;
+            filter = 0.12f;
+            break;
+        }
+        voice.Aim((float)(0.88 * pan), (float)gain, filter, reset);
+        return distance;
+    }
+
+    internal void UpdateListener(bool enabled, Camera camera, DirectTerrainData map, CdAircraftPose? aircraft, double time)
+    {
+        lock (gate)
+        {
+            listener = enabled ? camera : null;
+            listenerMap = enabled ? map : null;
+            foreach (var voice in sfxVoices)
+                if (voice.Active) Locate(voice.Spatial, voice.Origin, false);
+            double distance = Locate(aircraftSound, aircraft, false);
+            Locate(cannonSound, aircraft, false);
+            double dt = time - lastListenerTime;
+            targetPitch = 1;
+            // Subtle Doppler on external flybys. Ignore jumps between cameras.
+            if (distance >= 0 && lastRotorDistance >= 0 && dt > 0 && dt < 0.25)
+            {
+                double speed = (lastRotorDistance - distance) / dt;
+                if (Math.Abs(speed) < 300) targetPitch += Math.Max(-0.07, Math.Min(0.07, speed * 0.00045));
+            }
+            lastRotorDistance = distance;
+            lastListenerTime = time;
+        }
+    }
+
     private sealed class OneShotVoice
     {
         public bool Active;
@@ -413,6 +501,8 @@ internal sealed class ModernAudioEngine : IDisposable
         public float Gain;
         public double Z1, Z2;
         public object Identity;
+        public CdAircraftPose? Origin;
+        public readonly SpatialVoice Spatial = new SpatialVoice();
     }
 
     private static readonly object SharedLock = new object();
@@ -754,7 +844,7 @@ internal sealed class ModernAudioEngine : IDisposable
         cannonSrcRate = sr;
     }
 
-    internal bool PlayOneShot(byte[] wave, int attenuationBand = 0, object identity = null, CdSoundCueKind kind = CdSoundCueKind.Effect)
+    internal bool PlayOneShot(byte[] wave, int attenuationBand = 0, object identity = null, CdSoundCueKind kind = CdSoundCueKind.Effect, CdAircraftPose? origin = null)
     {
         if (wave == null || wave.Length < 48) return false;
         EnsureStarted();
@@ -803,7 +893,8 @@ internal sealed class ModernAudioEngine : IDisposable
             for (int i = 0; i < sfxVoices.Length; i++)
             {
                 var v = sfxVoices[i];
-                if (v.Active && identity != null && ReferenceEquals(v.Identity, identity))
+                if (v.Active && identity != null && ReferenceEquals(v.Identity, identity) &&
+                    (listener == null || Nullable.Equals(v.Origin, origin)))
                 {
                     // Prevent near-in-phase comb-filtering when the same SFX fires within 45 ms
                     if (v.Phase < v.SrcRate * 0.045)
@@ -823,6 +914,8 @@ internal sealed class ModernAudioEngine : IDisposable
             slot.Gain = gain;
             slot.Z1 = slot.Z2 = 0;
             slot.Identity = identity;
+            slot.Origin = origin;
+            Locate(slot.Spatial, origin, true);
             return true;
         }
     }
@@ -833,6 +926,12 @@ internal sealed class ModernAudioEngine : IDisposable
         {
             if (identity == null)
             {
+                listener = null;
+                listenerMap = null;
+                lastRotorDistance = -1;
+                targetPitch = rotorPitch = 1;
+                aircraftSound.Aim(0, 1, 1, true);
+                cannonSound.Aim(0, 1, 1, true);
                 cannonActive = false;
                 cannonHoldSamples = 0;
                 cannonFadeGain = 0;
@@ -988,7 +1087,8 @@ internal sealed class ModernAudioEngine : IDisposable
 
                 // Smooth pitch slewing (no harsh step jumps when tapping collective!)
                 rotorSmoothedInc += (rotorTargetInc - rotorSmoothedInc) * 0.0012;
-                double step = baseRateRatio * (rotorSmoothedInc / 65536.0);
+                rotorPitch += (targetPitch - rotorPitch) * 0.0004;
+                double step = baseRateRatio * (rotorSmoothedInc / 65536.0) * rotorPitch;
 
                 int idx1 = (int)rotorPhase;
                 float frac = (float)(rotorPhase - idx1);
@@ -1014,8 +1114,7 @@ internal sealed class ModernAudioEngine : IDisposable
                 rotorZ4 = rotorLpB2 * y1f - rotorLpA2 * y;
 
                 float s = (float)y * rotorFadeGain * rotorGain;
-                outL[i] += s;
-                outR[i] += s;
+                aircraftSound.Add(s, outL, outR, i);
 
                 rotorPhase += step;
                 if (rotorPhase >= len) rotorPhase -= len;
@@ -1062,8 +1161,7 @@ internal sealed class ModernAudioEngine : IDisposable
                 cannonZ2 = cannonLpB2 * interp - cannonLpA2 * y;
 
                 float s = (float)y * cannonFadeGain * cannonGain;
-                outL[i] += s;
-                outR[i] += s;
+                cannonSound.Add(s, outL, outR, i);
 
                 cannonPhase += step;
                 if (cannonPhase >= len) cannonPhase -= len;
@@ -1103,8 +1201,7 @@ internal sealed class ModernAudioEngine : IDisposable
             v.Z2 = sfxLpB2 * interp - sfxLpA2 * y;
 
             float s = (float)y * v.Gain;
-            outL[i] += s;
-            outR[i] += s;
+            v.Spatial.Add(s, outL, outR, i);
             v.Phase += v.Step;
         }
     }

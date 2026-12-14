@@ -8,7 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
-internal sealed class ComancheMenuWindow : Form
+internal sealed partial class ComancheMenuWindow : Form
 {
     internal enum MenuScreen
     {
@@ -24,6 +24,7 @@ internal sealed class ComancheMenuWindow : Form
         Options,
         Overview,
         Credits,
+        Gallery,
         LoadingMission
     }
 
@@ -97,6 +98,7 @@ internal sealed class ComancheMenuWindow : Form
         "|gRAH-66 Overview",
         "|gDemo",
         "|gOptions & Modern Engine",
+        "|gBonus Gallery",
         "|gCredits",
         "|bExit"
     };
@@ -348,6 +350,7 @@ internal sealed class ComancheMenuWindow : Form
     internal Bitmap RenderCurrentScreenToBitmap()
     {
         panelRects.Clear();
+        if (screen == MenuScreen.Gallery) return RenderGallery();
         CdImage bgSource;
         CdImage overlay = ComposeCurrentScreen(out bgSource);
         Bitmap bmp = bgSource.ToBitmap(-1);
@@ -485,7 +488,7 @@ internal sealed class ComancheMenuWindow : Form
     private CdImage ComposeMainMenu(CdImage bg)
     {
         var img = NewOverlay(bg);
-        const int px = 56, py = 28, pw = 212, ph = 166;
+        const int px = 56, py = 24, pw = 212, ph = 178;
         AddGlassPanel(px, py, pw, ph);
         if (font == null) return img;
         var inks = CdDebriefText.BuildMenuInks(img);
@@ -727,6 +730,7 @@ internal sealed class ComancheMenuWindow : Form
             new[] { "Sound & Music", settings.Sound ? (settings.Music ? "ALL ON" : "SFX ONLY") : "OFF" },
             new[] { "Music Synth", FormatMusicSynthLabel() },
             new[] { "Smooth Audio & Rotor", settings.SmoothAudio ? "ON" : "OFF" },
+            new[] { "Spatial Audio", settings.SpatialAudio ? "ON" : "OFF" },
             new[] { "Controller Flight", settings.Controller ? "ON" : "OFF" },
             new[] { "Unlock All Missions", settings.UnlockAllMissions ? "ON" : "OFF" },
             new[] { "Display Mode", isFullscreen ? "FULLSCREEN" : "WINDOWED" },
@@ -914,6 +918,12 @@ internal sealed class ComancheMenuWindow : Form
         }
         if (editingNewPilot) return;
         Point m = ClientToMenu320(args.Location);
+        if (screen == MenuScreen.Gallery)
+        {
+            foreach (var item in hitItems)
+                if (item.Bounds320.Contains(m)) { GalleryAction(item.Index); break; }
+            return;
+        }
         if (screen == MenuScreen.Options && !drawDistanceSliderRect.IsEmpty && drawDistanceSliderRect.Contains(m))
         {
             selectedOption = 3;
@@ -1009,6 +1019,11 @@ internal sealed class ComancheMenuWindow : Form
             return;
         }
 
+        if (screen == MenuScreen.Gallery && GalleryKey(args.KeyCode))
+        {
+            args.Handled = args.SuppressKeyPress = true;
+            return;
+        }
         if (args.KeyCode == Keys.Escape) { HandleBack(); args.Handled = true; return; }
         if (args.KeyCode == Keys.Up) { MoveSelection(-1); args.Handled = true; return; }
         if (args.KeyCode == Keys.Down) { MoveSelection(1); args.Handled = true; return; }
@@ -1092,6 +1107,7 @@ internal sealed class ComancheMenuWindow : Form
             case MenuScreen.Options:
             case MenuScreen.Overview:
             case MenuScreen.Credits:
+            case MenuScreen.Gallery:
                 GoToScreen(MenuScreen.MainMenu);
                 break;
             case MenuScreen.SelectMission: GoToScreen(MenuScreen.SelectCampaign); break;
@@ -1123,8 +1139,9 @@ internal sealed class ComancheMenuWindow : Form
                     case 3: GoToScreen(MenuScreen.Overview); break;
                     case 4: GoToScreen(MenuScreen.SelectDemo); break;
                     case 5: GoToScreen(MenuScreen.Options); break;
-                    case 6: GoToScreen(MenuScreen.Credits); break;
-                    case 7: Close(); break;
+                    case 6: GoToScreen(MenuScreen.Gallery); break;
+                    case 7: GoToScreen(MenuScreen.Credits); break;
+                    case 8: Close(); break;
                 }
                 break;
             case MenuScreen.SelectCampaign:
@@ -1200,12 +1217,19 @@ internal sealed class ComancheMenuWindow : Form
                 settings.MusicSynth = (MusicSynthMode)(((int)settings.MusicSynth + dir + modeCount) % modeCount);
                 UpdateMenuMusic();
                 break;
-            case 17: settings.SmoothAudio = !settings.SmoothAudio; break;
-            case 18: settings.Controller = !settings.Controller; break;
-            case 19: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
-            case 20: ToggleFullscreen(); break;
-            case 21: ChangeCdPathFromOptions(); return;
-            case 22: GoToScreen(MenuScreen.MainMenu); return;
+            case 17:
+                settings.SmoothAudio = !settings.SmoothAudio;
+                if (!settings.SmoothAudio) settings.SpatialAudio = false;
+                break;
+            case 18:
+                settings.SpatialAudio = !settings.SpatialAudio;
+                if (settings.SpatialAudio) settings.SmoothAudio = true;
+                break;
+            case 19: settings.Controller = !settings.Controller; break;
+            case 20: settings.UnlockAllMissions = !settings.UnlockAllMissions; break;
+            case 21: ToggleFullscreen(); break;
+            case 22: ChangeCdPathFromOptions(); return;
+            case 23: GoToScreen(MenuScreen.MainMenu); return;
         }
         SaveConfig();
         MarkDirty();
