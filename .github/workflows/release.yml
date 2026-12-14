@@ -57,7 +57,7 @@ jobs:
           $notes = @'
           **Enhanced quality now pairs Cinematic lighting with Volumetric fog.** Ridges cast shadows across terrain, world sprites and wind-driven mist. The sun reflects on water.
 
-          ![Sunrise in Oil Tank Holiday with traditional voxel terrain](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-sunrise-v12.png)
+          ![Oil Tank Holiday at sunset with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](https://raw.githubusercontent.com/zetarune/featherhawk/__TAG__/assets/screenshots/oiltank-minimal-hud-cinematic-v12.png)
 
           ## Try the new lighting
           Enable **GPU Voxel Terrain**, **Haze** and **Water Reflections**. Choose **Options → Overall Quality → Enhanced**. To keep other settings, select **Lighting (GPU) → Cinematic** and **Distance Fog → Volumetric** individually.
@@ -73,7 +73,7 @@ jobs:
           - **Enhanced** keeps the v1.1 sky-matched haze and valley mist.
           - **Original** uses classic distance haze.
 
-          The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) shows the new fog with traditional voxels and, in the Minimal HUD view, bilinear terrain smoothing.
+          The [gallery](https://github.com/zetarune/featherhawk/tree/__TAG__#screenshots) shows Cinematic lighting and Volumetric fog in every gameplay screenshot. Only the Minimal HUD image uses bilinear terrain smoothing.
 
           ## Install or upgrade
           1. Download and extract `__ZIP__`. Keep your existing `featherhawk-config.json` and `pilot-progress.jsonl` when upgrading.

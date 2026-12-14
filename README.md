@@ -12,18 +12,18 @@
 
 ## Screenshots
 
-![Minimal HUD over the Oil Tank Holiday valley with volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-v12.png)
+![Sunset in Oil Tank Holiday with Minimal HUD, Cinematic lighting, Volumetric fog and bilinear terrain smoothing](assets/screenshots/oiltank-minimal-hud-cinematic-v12.png)
 
-**Minimal HUD** in *Oil Tank Holiday* with **Volumetric fog** and **Smooth Bilinear Terrain** enabled. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
+**Oil Tank Holiday at sunset** with **Minimal HUD**, **Cinematic lighting**, **Volumetric fog** and **Smooth Bilinear Terrain**. Press `Shift+H` in forward view to switch between this layout and the full cockpit.
 
-The gameplay screenshots below use traditional voxel terrain with **Smooth Bilinear Terrain** off and **Volumetric fog** on.
+All gameplay screenshots use **Cinematic lighting** and **Volumetric fog**. Only the image above uses bilinear smoothing. The gallery below shows traditional voxel terrain.
 
 | | |
 | :---: | :---: |
-| ![Sunrise over Oil Tank Holiday](assets/screenshots/oiltank-sunrise-v12.png)<br>**Sunrise** — Long shadows across the valley in *Oil Tank Holiday* | ![Sun reflected on the river at sunset](assets/screenshots/oiltank-sunset-water-v12.png)<br>**Sunset** — Reflected sunlight on the river in *Oil Tank Holiday* |
-| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-v12.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-v12.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
-| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit-voxel-v12.png)<br>**Oil Tank Holiday** — Approaching the riverside depot below the misty ridgeline | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-v12.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
-| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-v12.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v12.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
+| ![Sunrise over Oil Tank Holiday](assets/screenshots/oiltank-sunrise-cinematic-v12.png)<br>**Sunrise** — Morning mist along the river in *Oil Tank Holiday* | ![Sun reflected on the river at sunset](assets/screenshots/oiltank-sunset-water-cinematic-v12.png)<br>**Sunset** — Reflected sunlight on the river in *Oil Tank Holiday* |
+| ![Siberian Chill — 16:9 Extended Cockpit & Alpine Fog](assets/screenshots/siberian-alpine-cockpit-voxel-cinematic-v12.png)<br>**Siberian Chill** — Snowfall over a mountain river, seen from the widescreen cockpit | ![Oil Tank Holiday — High-Altitude Volumetric Gorge Fog](assets/screenshots/oiltank-high-fog-cockpit-voxel-cinematic-v12.png)<br>**Oil Tank Holiday** — High above the gorge, distant ridges fade into the haze beyond the dam |
+| ![Oil Tank Holiday — Depot & Classic-Map Water Reflections](assets/screenshots/oiltank-depot-water-cockpit-voxel-cinematic-v12.png)<br>**Oil Tank Holiday** — Approaching the depot in the evening haze | ![Mr. Sandman — High-Altitude Desert Mesas & Warm Haze](assets/screenshots/desert-canyon-cockpit-voxel-cinematic-v12.png)<br>**Mr. Sandman** — Banking over desert peaks and water in warm haze |
+| ![Oil Tank Holiday — Panoramic Valley Fog](assets/screenshots/oiltank-valley-fog-panorama-voxel-cinematic-v12.png)<br>**Unobstructed Panoramic View** — Following the river through low valley mist with Infinite draw distance | ![Options & Modern Engine Menu](assets/screenshots/options-modern-engine-v12.png)<br>**Options & Modern Engine** — The Enhanced preset with Cinematic lighting and Volumetric fog |
 
 ## Quick Start
 
