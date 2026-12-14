@@ -10,11 +10,11 @@
 
 ## What's new
 
-**[New in 1.3](https://github.com/zetarune/featherhawk/releases/tag/v1.3.0) — Objects and weather.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects.
+**New in 1.3 — Objects and weather.** Aircraft, vehicles and scenery cast shadows across the terrain. Cloud shadows drift with the wind, and visibility changes gradually as rain and snow move in. Improved sprite filtering reduces shimmer on distant objects.
 
-**[New in 1.2](https://github.com/zetarune/featherhawk/releases/tag/v1.2.0) — Cinematic lighting and Volumetric fog.** A visible sun lights the ridges and reflects on water. Wind carries mist through valleys, and distant objects fade into the same fog as the terrain. You can change the sun position during flight.
+**New in 1.2 — Cinematic lighting and Volumetric fog.** A visible sun lights the ridges and reflects on water. Wind carries mist through valleys, and distant objects fade into the same fog as the terrain. You can change the sun position during flight.
 
-**[New in 1.1](https://github.com/zetarune/featherhawk/releases/tag/v1.1.0) — Minimal HUD and Enhanced fog.** Press `Shift+H` to hide the cockpit while keeping both live displays and essential gauges. Speed and FPS text scales more evenly, distant ridges blend into the sky, and the ground no longer stretches when pitching or banking.
+**New in 1.1 — Minimal HUD and Enhanced fog.** Press `Shift+H` to hide the cockpit while keeping both live displays and essential gauges. Speed and FPS text scales more evenly, distant ridges blend into the sky, and the ground no longer stretches when pitching or banking.
 
 Choose **Overall Quality → Enhanced** with **GPU Voxel Terrain**, **Clouds** and **Haze** enabled. Try *Oil Tank Holiday* at sunset to see the long shadows, or *Siberian Chill* for snowfall.
 
